@@ -58,7 +58,7 @@ public final class RootView extends JPanel {
     private static final int MAIN_X = 264;
     private static final int RIGHT_MARGIN = 28;
     private static final int WINDOW_CONTROLS_SPACE = 132;
-    private static final int WIN_GROUP_W = 116, WIN_GROUP_H = 34, WIN_GROUP_TOP = 8, WIN_GROUP_RIGHT = 12;
+    private static final int WIN_GROUP_W = 108, WIN_GROUP_H = 30, WIN_GROUP_TOP = 8, WIN_GROUP_RIGHT = 14;
     private static final int HEADER_BOTTOM = 102;
     private static final String VERSION = AppInfo.VERSION_NAME;
     private static final String REPO_URL = AppInfo.RELEASES_PAGE;
@@ -841,40 +841,40 @@ public final class RootView extends JPanel {
         addHotspot(bx, by, bw, 34, action);
     }
 
-    /** Custom Artisha window chrome: no native Windows caption buttons. */
+    /** Minimalist window chrome: three standalone glyphs, no capsule, border or native caption. */
     private void paintWindowControls(Graphics2D g) {
         int gx = getWidth() - WIN_GROUP_RIGHT - WIN_GROUP_W, gy = WIN_GROUP_TOP;
-        Ui.fillRound(g, gx + 2, gy + 4, WIN_GROUP_W, WIN_GROUP_H, 14, new Color(0, 6, 14, 80));
-        Ui.fillRound(g, gx, gy, WIN_GROUP_W, WIN_GROUP_H, 14, new Color(9, 25, 41, 248));
-        Ui.strokeRound(g, gx, gy, WIN_GROUP_W, WIN_GROUP_H, 14, Theme.alpha(Theme.ACCENT_SECONDARY, 0.28f), 1f);
-        int bw = 36, bh = 28, by = gy + 3;
+        int bw = 32, bh = 28, gap = 6, by = gy + 1;
         boolean maximized = isWindowMaximized(windowFrame());
         for (int i = 0; i < 3; i++) {
-            int bx = gx + 4 + i * bw;
+            int bx = gx + i * (bw + gap);
             boolean hover = isHover(bx, by, bw, bh);
             float cx = bx + bw / 2f, cy = by + bh / 2f;
             if (hover) {
-                if (i == 2) Ui.fillRound(g, bx, by, bw, bh, 10, new Color(222, 72, 90));
-                else Ui.fillRound(g, bx, by, bw, bh, 10, Theme.alpha(Theme.ACCENT, 0.30f));
+                if (i == 2) Ui.fillRound(g, bx, by, bw, bh, 10, new Color(208, 64, 82));
+                else Ui.fillRound(g, bx, by, bw, bh, 10, Theme.alpha(Theme.ACCENT, 0.24f));
             }
-            Color fg = hover ? Color.WHITE : (i == 2 ? new Color(255, 172, 182) : new Color(174, 205, 229));
+            Color fg = hover ? Color.WHITE : (i == 2 ? new Color(216, 229, 241) : new Color(184, 210, 232));
             if (i == 0) {
                 g.setColor(fg);
-                g.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.setStroke(new BasicStroke(1.45f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.drawLine(Math.round(cx - 5), Math.round(cy + 4), Math.round(cx + 5), Math.round(cy + 4));
                 addHotspot(bx, by, bw, bh, this::minimizeWindow);
             } else if (i == 1) {
                 g.setColor(fg);
-                g.setStroke(new BasicStroke(1.55f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.setStroke(new BasicStroke(1.35f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 if (maximized) {
-                    g.drawRoundRect(Math.round(cx - 6), Math.round(cy - 3), 8, 8, 3, 3);
-                    g.drawRoundRect(Math.round(cx - 3), Math.round(cy - 6), 8, 8, 3, 3);
+                    g.drawRoundRect(Math.round(cx - 6), Math.round(cy - 3), 8, 8, 2, 2);
+                    g.drawRoundRect(Math.round(cx - 3), Math.round(cy - 6), 8, 8, 2, 2);
                 } else {
-                    g.drawRoundRect(Math.round(cx - 5), Math.round(cy - 5), 10, 10, 3, 3);
+                    g.drawRoundRect(Math.round(cx - 4), Math.round(cy - 4), 9, 9, 2, 2);
                 }
                 addHotspot(bx, by, bw, bh, this::toggleWindowMaximize);
             } else {
-                Ui.icon(g, "close", cx - 6, cy - 6, 12, fg, 1.65f);
+                g.setColor(fg);
+                g.setStroke(new BasicStroke(1.45f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.drawLine(Math.round(cx - 4), Math.round(cy - 4), Math.round(cx + 4), Math.round(cy + 4));
+                g.drawLine(Math.round(cx + 4), Math.round(cy - 4), Math.round(cx - 4), Math.round(cy + 4));
                 addHotspot(bx, by, bw, bh, this::closeWindowFromChrome);
             }
         }
