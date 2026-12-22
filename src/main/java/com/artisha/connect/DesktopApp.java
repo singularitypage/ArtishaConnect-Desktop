@@ -25,6 +25,9 @@ public final class DesktopApp {
         Theme.installDarkUiDefaults();
         Engine engine = new Engine(store);
         final JFrame frame = new JFrame("Artisha Connect — Windows · Beta");
+        // The window is fully custom-painted: Artisha's own minimize/maximize/close controls
+        // replace the native Windows caption bar.
+        frame.setUndecorated(true);
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         frame.setMinimumSize(new java.awt.Dimension(1100, 740));
         frame.setSize(1240, 860);
@@ -51,12 +54,7 @@ public final class DesktopApp {
         });
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         frame.addWindowListener(new WindowAdapter() {
-            @Override public void windowClosing(WindowEvent e) {
-                if (trayHolder[0] != null && !exiting.get()) {
-                    frame.setVisible(false);
-                    try { trayHolder[0].displayMessage("Artisha Connect", "Приложение свёрнуто в трей. Двойной клик — открыть.", TrayIcon.MessageType.INFO); } catch (Exception ignored) {}
-                } else exit.run();
-            }
+            @Override public void windowClosing(WindowEvent e) { exit.run(); }
         });
 
         try {

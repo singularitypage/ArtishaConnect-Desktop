@@ -1,6 +1,7 @@
 package com.artisha.connect;
 
 import javax.imageio.ImageIO;
+import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -9,6 +10,7 @@ import java.awt.Color;
 import java.awt.Cursor;
 import java.awt.Desktop;
 import java.awt.Dimension;
+import java.awt.Frame;
 import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
@@ -20,6 +22,7 @@ import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.Toolkit;
+import java.awt.Window;
 import java.awt.datatransfer.StringSelection;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -54,6 +57,8 @@ public final class RootView extends JPanel {
     private static final int SIDEBAR_W = 236;
     private static final int MAIN_X = 264;
     private static final int RIGHT_MARGIN = 28;
+    private static final int WINDOW_CONTROLS_SPACE = 132;
+    private static final int WIN_GROUP_W = 116, WIN_GROUP_H = 34, WIN_GROUP_TOP = 8, WIN_GROUP_RIGHT = 12;
     private static final int HEADER_BOTTOM = 102;
     private static final String VERSION = AppInfo.VERSION_NAME;
     private static final String REPO_URL = AppInfo.RELEASES_PAGE;
@@ -69,6 +74,12 @@ public final class RootView extends JPanel {
     private int homeServerMax = 0;
     private final List<Hotspot> hotspots = new ArrayList<>();
     private Point hoverPoint = new Point(-1, -1);
+    private boolean windowDragActive = false;
+    private int windowDragOffsetX, windowDragOffsetY;
+    private boolean windowResizeActive = false;
+    private int windowResizeEdges = 0;
+    private Rectangle windowResizeBounds;
+    private int windowResizeStartX, windowResizeStartY;
     private MemoryMonitor.Snapshot memory;
     private final Map<String, Integer> latency = new ConcurrentHashMap<>();
     private volatile String toast;
@@ -113,13 +124,34 @@ public final class RootView extends JPanel {
         }
         MouseAdapter mouse = new MouseAdapter() {
             @Override public void mouseMoved(MouseEvent e) { hoverPoint = e.getPoint(); updateCursor(); repaint(); }
-            @Override public void mouseExited(MouseEvent e) { hoverPoint = new Point(-1, -1); setCursor(Cursor.getDefaultCursor()); repaint(); }
+            @Override public void mouseExited(MouseEvent e) {
+                if (windowDragActive || windowResizeActive) return;
+                hoverPoint = new Point(-1, -1); setCursor(Cursor.getDefaultCursor()); repaint();
+            }
             @Override public void mousePressed(MouseEvent e) {
                 if (e.getButton() != MouseEvent.BUTTON1) return;
+                if (beginWindowResize(e)) return;
                 for (int i = hotspots.size() - 1; i >= 0; i--) {
                     Hotspot h = hotspots.get(i);
                     if (h.bounds.contains(e.getPoint())) { try { h.action.run(); } catch (Exception ex) { toast("Ошибка: " + ex.getMessage(), true); } repaint(); return; }
                 }
+                beginWindowDrag(e);
+            }
+            @Override public void mouseDragged(MouseEvent e) {
+                if (windowResizeActive) { resizeWindowTo(e); return; }
+                if (windowDragActive) {
+                    JFrame f = windowFrame();
+                    if (f != null) f.setLocation(e.getXOnScreen() - windowDragOffsetX, e.getYOnScreen() - windowDragOffsetY);
+                }
+            }
+            @Override public void mouseReleased(MouseEvent e) {
+                if (!windowDragActive && !windowResizeActive) return;
+                windowDragActive = false; windowResizeActive = false; windowResizeEdges = 0;
+                hoverPoint = e.getPoint(); updateCursor(); repaint();
+            }
+            @Override public void mouseClicked(MouseEvent e) {
+                if (e.getButton() == MouseEvent.BUTTON1 && e.getClickCount() == 2
+                    && isTitleDragRegion(e.getX(), e.getY()) && findHotspot(e.getPoint()) == null) toggleWindowMaximize();
             }
             @Override public void mouseWheelMoved(MouseWheelEvent e) { onWheel(e.getX(), e.getY(), e.getWheelRotation()); }
         };
@@ -192,7 +224,98 @@ public final class RootView extends JPanel {
         return null;
     }
     private boolean isHover(int x, int y, int w, int h) { return hoverPoint.x >= x && hoverPoint.x < x + w && hoverPoint.y >= y && hoverPoint.y < y + h; }
-    private void updateCursor() { setCursor(findHotspot(hoverPoint) != null ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : Cursor.getDefaultCursor()); }
+    private JFrame windowFrame() {
+        Window win = SwingUtilities.getWindowAncestor(this);
+        return win instanceof JFrame ? (JFrame) win : null;
+    }
+    private boolean isWindowMaximized(JFrame f) {
+        return f != null && (f.getExtendedState() & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH;
+    }
+    private boolean isTitleDragRegion(int x, int y) {
+        if (x < SIDEBAR_W && y < 94) return true;
+        return x >= MAIN_X && y >= 0 && y < 88;
+    }
+    private int resizeEdgesAt(int x, int y) {
+        JFrame f = windowFrame();
+        if (f == null || isWindowMaximized(f)) return 0;
+        if (x < 0 || y < 0 || x >= getWidth() || y >= getHeight()) return 0;
+        int edge = 6, d = 0;
+        if (x <= edge) d |= 8; else if (x >= getWidth() - edge) d |= 2;
+        if (y <= edge) d |= 1; else if (y >= getHeight() - edge) d |= 4;
+        return d;
+    }
+    private void updateCursor() {
+        int d = resizeEdgesAt(hoverPoint.x, hoverPoint.y);
+        if (d != 0) {
+            int kind;
+            if (d == (1 | 8) || d == (1 | 4 | 8)) kind = Cursor.NW_RESIZE_CURSOR;
+            else if (d == (1 | 2) || d == (1 | 2 | 4)) kind = Cursor.NE_RESIZE_CURSOR;
+            else if (d == (4 | 8) || d == (1 | 4 | 8)) kind = Cursor.SW_RESIZE_CURSOR;
+            else if (d == (2 | 4) || d == (1 | 2 | 4)) kind = Cursor.SE_RESIZE_CURSOR;
+            else if ((d & 1) != 0) kind = Cursor.N_RESIZE_CURSOR;
+            else if ((d & 4) != 0) kind = Cursor.S_RESIZE_CURSOR;
+            else if ((d & 8) != 0) kind = Cursor.W_RESIZE_CURSOR;
+            else kind = Cursor.E_RESIZE_CURSOR;
+            setCursor(Cursor.getPredefinedCursor(kind));
+            return;
+        }
+        setCursor(findHotspot(hoverPoint) != null ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : Cursor.getDefaultCursor());
+    }
+    private boolean beginWindowResize(MouseEvent e) {
+        int d = resizeEdgesAt(e.getX(), e.getY());
+        JFrame f = windowFrame();
+        if (d == 0 || f == null) return false;
+        windowResizeActive = true; windowResizeEdges = d;
+        windowResizeBounds = f.getBounds();
+        windowResizeStartX = e.getXOnScreen(); windowResizeStartY = e.getYOnScreen();
+        windowDragActive = false;
+        return true;
+    }
+    private void resizeWindowTo(MouseEvent e) {
+        JFrame f = windowFrame();
+        if (f == null || windowResizeBounds == null) return;
+        int dx = e.getXOnScreen() - windowResizeStartX, dy = e.getYOnScreen() - windowResizeStartY;
+        Rectangle b = new Rectangle(windowResizeBounds);
+        int minW = f.getMinimumSize().width, minH = f.getMinimumSize().height;
+        if ((windowResizeEdges & 8) != 0) {
+            int newW = Math.max(minW, b.width - dx);
+            b.x = windowResizeBounds.x + windowResizeBounds.width - newW; b.width = newW;
+        } else if ((windowResizeEdges & 2) != 0) {
+            b.width = Math.max(minW, windowResizeBounds.width + dx);
+        }
+        if ((windowResizeEdges & 1) != 0) {
+            int newH = Math.max(minH, windowResizeBounds.height - dy);
+            b.y = windowResizeBounds.y + windowResizeBounds.height - newH; b.height = newH;
+        } else if ((windowResizeEdges & 4) != 0) {
+            b.height = Math.max(minH, windowResizeBounds.height + dy);
+        }
+        f.setBounds(b);
+    }
+    private boolean beginWindowDrag(MouseEvent e) {
+        JFrame f = windowFrame();
+        if (f == null || isWindowMaximized(f) || !isTitleDragRegion(e.getX(), e.getY())) return false;
+        windowResizeActive = false;
+        windowDragActive = true;
+        windowDragOffsetX = e.getXOnScreen() - f.getX();
+        windowDragOffsetY = e.getYOnScreen() - f.getY();
+        return true;
+    }
+    private void toggleWindowMaximize() {
+        JFrame f = windowFrame();
+        if (f == null) return;
+        int state = f.getExtendedState();
+        if (isWindowMaximized(f)) f.setExtendedState(state & ~Frame.MAXIMIZED_BOTH);
+        else f.setExtendedState(state | Frame.MAXIMIZED_BOTH);
+        SwingUtilities.invokeLater(() -> { hoverPoint = new Point(-1, -1); updateCursor(); repaint(); });
+    }
+    private void minimizeWindow() {
+        JFrame f = windowFrame();
+        if (f != null) f.setExtendedState(f.getExtendedState() | Frame.ICONIFIED);
+    }
+    private void closeWindowFromChrome() {
+        if (host != null) host.exit();
+        else { JFrame f = windowFrame(); if (f != null) f.dispose(); }
+    }
 
     // ------------------------------------------------------------------ painting
     @Override protected void paintComponent(Graphics graphics) {
@@ -221,6 +344,9 @@ public final class RootView extends JPanel {
         paintSnow(g);
         paintUpdateStatusBar(g);
         paintToast(g);
+        paintWindowControls(g);
+        g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, 0.20f));
+        g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
         g.dispose();
     }
 
@@ -360,7 +486,7 @@ public final class RootView extends JPanel {
             }
             Font f = Theme.semibold(10.5f);
             int tw = Ui.width(g, label, f);
-            int pillW = tw + 40; int px = w - RIGHT_MARGIN - pillW; int py = 35;
+        int pillW = tw + 40; int px = w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - pillW; int py = 35;
             Ui.fillRound(g, px, py, pillW, 30, 15, new Color(9, 27, 43, 235));
             Ui.strokeRound(g, px, py, pillW, 30, 15, Theme.alpha(color, 0.30f), 1f);
             g.setColor(color); g.fill(new Ellipse2D.Float(px + 13, py + 11, 7, 7));
@@ -680,13 +806,52 @@ public final class RootView extends JPanel {
     }
 
     private void paintHeaderButton(Graphics2D g, String text, int w, Runnable action) {
-        int bw = 122, bx = w - RIGHT_MARGIN - bw, by = 36;
+        int bw = 122, bx = w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - bw, by = 36;
         boolean hover = isHover(bx, by, bw, 34);
         Ui.fillRound(g, bx, by, bw, 34, 14, hover ? Theme.alpha(Theme.ACCENT, 0.27f) : Theme.alpha(Theme.ACCENT, 0.14f));
         Ui.strokeRound(g, bx, by, bw, 34, 14, Theme.alpha(Theme.ACCENT, 0.38f), 1f);
         Ui.icon(g, "plus", bx + 12, by + 8, 17, Theme.ACCENT_SECONDARY, 1.8f);
         Ui.text(g, text, bx + 36, by + 8, Theme.semibold(11.5f), Theme.ACCENT_SECONDARY);
         addHotspot(bx, by, bw, 34, action);
+    }
+
+    /** Custom Artisha window chrome: no native Windows caption buttons. */
+    private void paintWindowControls(Graphics2D g) {
+        int gx = getWidth() - WIN_GROUP_RIGHT - WIN_GROUP_W, gy = WIN_GROUP_TOP;
+        Ui.fillRound(g, gx + 2, gy + 4, WIN_GROUP_W, WIN_GROUP_H, 14, new Color(0, 6, 14, 80));
+        Ui.fillRound(g, gx, gy, WIN_GROUP_W, WIN_GROUP_H, 14, new Color(9, 25, 41, 248));
+        Ui.strokeRound(g, gx, gy, WIN_GROUP_W, WIN_GROUP_H, 14, Theme.alpha(Theme.ACCENT_SECONDARY, 0.28f), 1f);
+        int bw = 36, bh = 28, by = gy + 3;
+        boolean maximized = isWindowMaximized(windowFrame());
+        for (int i = 0; i < 3; i++) {
+            int bx = gx + 4 + i * bw;
+            boolean hover = isHover(bx, by, bw, bh);
+            float cx = bx + bw / 2f, cy = by + bh / 2f;
+            if (hover) {
+                if (i == 2) Ui.fillRound(g, bx, by, bw, bh, 10, new Color(222, 72, 90));
+                else Ui.fillRound(g, bx, by, bw, bh, 10, Theme.alpha(Theme.ACCENT, 0.30f));
+            }
+            Color fg = hover ? Color.WHITE : (i == 2 ? new Color(255, 172, 182) : new Color(174, 205, 229));
+            if (i == 0) {
+                g.setColor(fg);
+                g.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.drawLine(Math.round(cx - 5), Math.round(cy + 4), Math.round(cx + 5), Math.round(cy + 4));
+                addHotspot(bx, by, bw, bh, this::minimizeWindow);
+            } else if (i == 1) {
+                g.setColor(fg);
+                g.setStroke(new BasicStroke(1.55f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                if (maximized) {
+                    g.drawRoundRect(Math.round(cx - 6), Math.round(cy - 3), 8, 8, 3, 3);
+                    g.drawRoundRect(Math.round(cx - 3), Math.round(cy - 6), 8, 8, 3, 3);
+                } else {
+                    g.drawRoundRect(Math.round(cx - 5), Math.round(cy - 5), 10, 10, 3, 3);
+                }
+                addHotspot(bx, by, bw, bh, this::toggleWindowMaximize);
+            } else {
+                Ui.icon(g, "close", cx - 6, cy - 6, 12, fg, 1.65f);
+                addHotspot(bx, by, bw, bh, this::closeWindowFromChrome);
+            }
+        }
     }
 
     private void paintLocations(Graphics2D g) {
@@ -1345,8 +1510,8 @@ public final class RootView extends JPanel {
     private void paintLogs(Graphics2D g) {
         int w = getWidth(), h = getHeight();
         paintSubHeader(g, "Журнал подключений", "События sing-box, системного прокси и приложения");
-        paintSmallHeaderButton(g, "Очистить", w - RIGHT_MARGIN - 80, 38, () -> { store.logs.clear(); repaint(); });
-        paintSmallHeaderButton(g, "Скопировать", w - RIGHT_MARGIN - 166, 38, () -> {
+        paintSmallHeaderButton(g, "Очистить", w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - 80, 38, () -> { store.logs.clear(); repaint(); });
+        paintSmallHeaderButton(g, "Скопировать", w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - 166, 38, () -> {
             StringBuilder b = new StringBuilder();
             for (Store.LogEntry e : store.snapshotLogs()) b.append(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(e.timestamp))).append("  ").append(e.message).append("\n");
             copyToClipboard(b.toString()); toast("Журнал скопирован", false);
