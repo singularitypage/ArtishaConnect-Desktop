@@ -21,15 +21,30 @@ namespace ArtishaInstall {
         static int Main(string[] args) {
             bool quiet = false, noLaunch = false;
             string target = null;
+            bool explicitTarget = false;
             foreach (string a in args) {
                 string low = a.ToLowerInvariant();
                 if (low == "/quiet" || low == "/s" || low == "/silent") quiet = true;
                 else if (low == "/nolaunch") noLaunch = true;
-                else if (low.StartsWith("/dir=")) target = a.Substring(5).Trim('"');
+                else if (low.StartsWith("/dir=")) { target = a.Substring(5).Trim('"'); explicitTarget = true; }
             }
             if (target == null) target = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
             target = Path.GetFullPath(target);
             string version = InstallerInfo.Version;
+            try { Directory.CreateDirectory(target); }
+            catch (Exception ex) {
+                if (explicitTarget) {
+                    Console.Error.WriteLine("Artisha Connect installer: cannot use install dir " + target + ": " + ex.Message);
+                    if (!quiet) MessageBox.Show("Недоступна папка установки " + target + ": " + ex.Message, AppName + " — ошибка установки", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return 1;
+                }
+                // Restricted environments (or a broken LocalAppData ACL) can deny writes there.
+                // Fall back to a folder beside the setup EXE instead of aborting the installation.
+                string beside = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath) ?? Environment.CurrentDirectory, AppName);
+                Console.Error.WriteLine("LocalAppData недоступна (" + ex.Message + "); установка в " + beside);
+                target = Path.GetFullPath(beside);
+                Directory.CreateDirectory(target);
+            }
             if (!quiet) {
                 DialogResult answer = MessageBox.Show(
                     "Установить " + AppName + " " + version + " для текущего пользователя?" +
@@ -40,7 +55,6 @@ namespace ArtishaInstall {
                 if (answer != DialogResult.Yes) return 1;
             }
             try {
-                Directory.CreateDirectory(target);
                 ExtractPayload(target);
                 WriteUninstaller(target, version);
                 try { RunPostInstall(target, version); } catch (Exception ex) { Console.Error.WriteLine("Post-install integration skipped: " + ex.Message); }
