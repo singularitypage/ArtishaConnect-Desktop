@@ -87,12 +87,13 @@ public final class RootView extends JPanel {
     private boolean toastError;
     private final long startNanos = System.nanoTime();
     private BufferedImage icon;
+    private BufferedImage backdropCache;
+    private int backdropCacheW = -1, backdropCacheH = -1;
     private final ScheduledExecutorService memoryExecutor;
     private Timer timer;
     private JFrameHost host; // optional callback bridge for dialog / exit / tray
     private Updater updater;
     private Updater.Phase lastUpdatePhase = Updater.Phase.IDLE;
-    private Timer updateInstallTimer;
     private final List<String> activeProcesses = new ArrayList<>();
     private volatile boolean processesScanning = false;
     private volatile long processesRefreshedAt = 0L;
@@ -158,11 +159,27 @@ public final class RootView extends JPanel {
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
         addMouseWheelListener(mouse);
-        engine.addListener(() -> { if (live) SwingUtilities.invokeLater(this::repaint); });
+        engine.addListener(() -> { if (live) SwingUtilities.invokeLater(() -> { if (isShowing()) repaint(); }); });
         memoryExecutor = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "artisha-memory"); t.setDaemon(true); return t; });
         if (live) {
-            memoryExecutor.scheduleAtFixedRate(() -> { try { memory = MemoryMonitor.sample(); } catch (Throwable ignored) {} }, 0, 2, TimeUnit.SECONDS);
-            timer = new Timer(50, e -> repaint());
+            memoryExecutor.scheduleAtFixedRate(() -> {
+                try {
+                    // Sampling is only needed when the optional memory card is enabled and the
+                    // window is actually on screen; no point burning CPU behind a minimized window.
+                    if (!isShowing() || store == null || store.data == null || !store.data.settings.showMemoryUsage) return;
+                    memory = MemoryMonitor.sample();
+                    SwingUtilities.invokeLater(this::repaint);
+                } catch (Throwable ignored) {}
+            }, 0, 2, TimeUnit.SECONDS);
+            // The old 50 ms timer repainted the complete heavy UI 20 times a second forever. Snow
+            // is the only ambient animation: ~12 fps, paused when the window is hidden/minimized,
+            // and no repaint at all after the winter season (except a pending toast expiring).
+            timer = new Timer(80, e -> {
+                if (!live || !isShowing()) return;
+                boolean toastAlive = toast != null && System.currentTimeMillis() <= toastUntil;
+                if (snowActive() || toastAlive) repaint();
+                else if (toast != null) { toast = null; repaint(); }
+            });
             timer.start();
         }
     }
@@ -192,7 +209,9 @@ public final class RootView extends JPanel {
                 Updater.Manifest m = updater.manifest();
                 toast("Доступно обновление ПК " + (m == null ? "" : m.versionName) + " · подробнее в «Ещё»", false);
             }
-            if (p == Updater.Phase.READY_TO_INSTALL && lastUpdatePhase != Updater.Phase.READY_TO_INSTALL) scheduleAutoInstall();
+            if (p == Updater.Phase.READY_TO_INSTALL && lastUpdatePhase != Updater.Phase.READY_TO_INSTALL) {
+                toast("Обновление скачано и проверено. Нажмите «Перезагрузиться и установить».", false);
+            }
             lastUpdatePhase = p;
             repaint();
         }));
@@ -352,17 +371,25 @@ public final class RootView extends JPanel {
 
     private void paintBackdrop(Graphics2D g) {
         int w = getWidth(), h = getHeight();
-        g.setPaint(new GradientPaint(0, 0, new Color(7, 20, 35), w, h, new Color(4, 11, 20)));
-        g.fillRect(0, 0, w, h);
-        g.setColor(new Color(24, 64, 94, 34));
-        for (int x = 0; x < w; x += 52) g.drawLine(x, 0, x, h);
-        for (int y = 0; y < h; y += 52) g.drawLine(0, y, w, y);
-        try {
-            g.setPaint(new RadialGradientPaint(new Point(160, 20), 620f, new float[]{0f, 1f}, new Color[]{new Color(28, 156, 242, 44), new Color(28, 156, 242, 0)}));
-            g.fillRect(0, 0, w, h);
-            g.setPaint(new RadialGradientPaint(new Point(w - 80, 160), 520f, new float[]{0f, 1f}, new Color[]{new Color(99, 216, 255, 24), new Color(99, 216, 255, 0)}));
-            g.fillRect(SIDEBAR_W, 0, w - SIDEBAR_W, h);
-        } catch (Exception ignored) {}
+        if (backdropCache == null || backdropCacheW != w || backdropCacheH != h) {
+            BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+            Graphics2D bg = img.createGraphics();
+            Ui.antialias(bg);
+            bg.setPaint(new GradientPaint(0, 0, new Color(7, 20, 35), w, h, new Color(4, 11, 20)));
+            bg.fillRect(0, 0, w, h);
+            bg.setColor(new Color(24, 64, 94, 34));
+            for (int x = 0; x < w; x += 52) bg.drawLine(x, 0, x, h);
+            for (int y = 0; y < h; y += 52) bg.drawLine(0, y, w, y);
+            try {
+                bg.setPaint(new RadialGradientPaint(new Point(160, 20), 620f, new float[]{0f, 1f}, new Color[]{new Color(28, 156, 242, 44), new Color(28, 156, 242, 0)}));
+                bg.fillRect(0, 0, w, h);
+                bg.setPaint(new RadialGradientPaint(new Point(w - 80, 160), 520f, new float[]{0f, 1f}, new Color[]{new Color(99, 216, 255, 24), new Color(99, 216, 255, 0)}));
+                bg.fillRect(SIDEBAR_W, 0, w - SIDEBAR_W, h);
+            } catch (Exception ignored) {}
+            bg.dispose();
+            backdropCache = img; backdropCacheW = w; backdropCacheH = h;
+        }
+        g.drawImage(backdropCache, 0, 0, null);
     }
 
     private void paintSidebar(Graphics2D g) {
@@ -437,7 +464,6 @@ public final class RootView extends JPanel {
     private void paintSnow(Graphics2D g) {
         if (!snowActive()) return;
         long ms = System.currentTimeMillis();
-        Random rnd = new Random(9922L);
         for (int i = 0; i < flakes.size(); i++) {
             flake f = flakes.get(i);
             float elapsed = (ms % 180000L) / 1000f;
@@ -1290,7 +1316,7 @@ public final class RootView extends JPanel {
 
         int uy = cy + 162;
         int bottom = paintUpdateCard(g, x, uy, cw);
-        Ui.text(g, "Artisha Connect для Windows · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 22.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "Artisha Connect для Windows · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 23.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
         bottom += 24;
         maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.MORE, clamp(sc, 0, maxPageScroll));
@@ -1307,21 +1333,8 @@ public final class RootView extends JPanel {
         toast("Проверяю обновления на GitHub…", false);
     }
 
-    private void scheduleAutoInstall() {
-        if (!live || updater == null || updater.phase() != Updater.Phase.READY_TO_INSTALL) return;
-        if (updateInstallTimer != null) updateInstallTimer.stop();
-        toast("Обновление скачано. Устанавливаю и перезапускаю приложение…", false);
-        updateInstallTimer = new Timer(900, e -> {
-            updateInstallTimer = null;
-            if (updater != null && updater.phase() == Updater.Phase.READY_TO_INSTALL) beginInstall();
-        });
-        updateInstallTimer.setRepeats(false);
-        updateInstallTimer.start();
-    }
-
     private void beginInstall() {
         if (updater == null) return;
-        if (updateInstallTimer != null) { updateInstallTimer.stop(); updateInstallTimer = null; }
         if (updater.launchInstaller()) {
             toast("Устанавливаю обновление и перезапускаю приложение…", false);
             SwingUtilities.invokeLater(() -> { if (host != null) host.exit(); else System.exit(0); });
@@ -1370,12 +1383,12 @@ public final class RootView extends JPanel {
                 Ui.fillRound(g, x + 20, y + 122, w - 40, 6, 3, Theme.SURFACE_HIGH);
                 Shape old = g.getClip(); g.clip(Ui.roundRect(x + 20, y + 122, w - 40, 6, 3)); g.setPaint(new GradientPaint(x + 20, y, Theme.ACCENT_SECONDARY, x + w - 20, y, Theme.ACCENT)); g.fillRect(x + 20, y + 122, (int) ((w - 40) * frac), 6); g.setClip(old);
             } else {
-                Ui.text(g, "Установщик скачан и проверен по SHA-256. Автоматически перезапускаю…", x + 20, y + 94, Theme.regular(10.8f), Theme.TEXT_SECONDARY);
-                int bw = 244, bx = x + 18, by = y + h - 54;
+                Ui.text(g, "Установщик скачан и проверен по SHA-256. Нажмите «Перезагрузиться и установить».", x + 20, y + 94, Theme.regular(10.8f), Theme.TEXT_SECONDARY);
+                int bw = 280, bx = x + 18, by = y + h - 54;
                 boolean hov = isHover(bx, by, bw, 38);
                 Ui.fillRoundGradient(g, bx, by, bw, 38, 13, hov ? new Color(66, 224, 184) : new Color(60, 203, 157), new Color(40, 160, 135));
                 Ui.icon(g, "refresh", bx + 14, by + 11, 16, Color.WHITE, 1.8f);
-                Ui.text(g, "Установка и перезапуск…", bx + 39, by + 10, Theme.semibold(11.7f), Color.WHITE);
+                Ui.text(g, "Перезагрузиться и установить", bx + 39, by + 10, Theme.semibold(11.7f), Color.WHITE);
                 addScrolledHotspot(bx, by, bw, 38, this::updateAction);
                 Ui.text(g, "Приложение закроется само; установщик завершит обновление и запустит новую версию.", x + 20, y + 118, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
             }
@@ -1432,10 +1445,10 @@ public final class RootView extends JPanel {
         Ui.strokeRound(g, barX, barY, barW, barH, 18, Theme.alpha(ready ? Theme.CONNECTED : Theme.ACCENT, 0.55f), 1.2f);
         Ui.icon(g, ready ? "refresh" : "download", barX + 18, barY + 16, 22, ready ? Theme.CONNECTED : Theme.ACCENT_SECONDARY, 1.8f);
         String name = m == null ? "" : m.versionName;
-        Ui.text(g, ready ? "Обновление " + name + " · установка и перезапуск…" : "Загрузка обновления " + name,
+        Ui.text(g, ready ? "Обновление " + name + " готово к установке" : "Загрузка обновления " + name,
                 barX + 50, barY + 11, Theme.semibold(13f), Theme.TEXT_PRIMARY);
         if (ready) {
-            Ui.text(g, "Файл проверен по SHA-256 · приложение сейчас перезапустится", barX + 50, barY + 29, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
+            Ui.text(g, "Файл проверен по SHA-256 · 100% · перезапуск по вашей команде", barX + 50, barY + 29, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
         } else {
             long speed = updater.downloadSpeed();
             String detail = formatBytes(done) + " из " + formatBytes(total) + "  ·  " + formatRate(speed);
@@ -1445,8 +1458,17 @@ public final class RootView extends JPanel {
             }
             Ui.text(g, detail, barX + 50, barY + 29, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
         }
-        String percentText = percent + "%";
-        Ui.textRight(g, percentText, barX + barW - 18, barY + 8, Theme.bold(20), ready ? Theme.CONNECTED : Theme.ACCENT_SECONDARY);
+        if (ready) {
+            int rbw = 234, rbh = 34, rbx = barX + barW - 18 - rbw, rby = barY + 13;
+            boolean hover = isHover(rbx, rby, rbw, rbh);
+            Ui.fillRoundGradient(g, rbx, rby, rbw, rbh, 12, hover ? new Color(72, 235, 193) : new Color(60, 203, 157), hover ? new Color(48, 185, 153) : new Color(40, 160, 135));
+            Ui.icon(g, "refresh", rbx + 14, rby + 9, 16, Color.WHITE, 1.8f);
+            Ui.text(g, "Перезагрузиться и установить", rbx + 39, rby + 8, Theme.semibold(11.2f), Color.WHITE);
+            addHotspot(rbx, rby, rbw, rbh, this::beginInstall);
+        } else {
+            String percentText = percent + "%";
+            Ui.textRight(g, percentText, barX + barW - 18, barY + 8, Theme.bold(20), Theme.ACCENT_SECONDARY);
+        }
         int trackX = barX + 18, trackY = barY + 48, trackW = barW - 36, trackH = 8;
         Ui.fillRound(g, trackX, trackY, trackW, trackH, 4, Theme.SURFACE_HIGH);
         int fillW = (int) Math.round(trackW * frac);

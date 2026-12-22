@@ -89,53 +89,64 @@ public final class Updater {
     public void downloadAsync(boolean manual) { this.manualCheck = manual; downloadAsync(); }
 
     public void downloadAsync() {
+        Manifest m;
         synchronized (this) {
             if (phase != Phase.AVAILABLE && phase != Phase.ERROR) return;
-            Manifest m = manifest;
+            m = manifest;
             if (m == null) return;
-            phase = Phase.DOWNLOADING; error = null; downloadedBytes = 0; totalBytes = m.sizeBytes; downloadSpeedBytesPerSec = 0; fire();
+            phase = Phase.DOWNLOADING; error = null; downloadedBytes = 0; totalBytes = m.sizeBytes; downloadSpeedBytesPerSec = 0;
+        }
+        // Never do network I/O or hashing on the Swing EDT: it froze the whole window for the
+        // entire ~78 MB download. Download and SHA-256 now run on this background thread; the UI
+        // only renders volatile progress fields and receives completion via fire().
+        fire();
+        Thread worker = new Thread(() -> downloadNow(m), "artisha-update-download");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private void downloadNow(Manifest m) {
+        try {
+            Path dir = store.dataDir.resolve("updates"); Files.createDirectories(dir);
+            Path target = dir.resolve("ArtishaConnect-Setup-" + m.versionName + ".exe");
+            Path part = target.resolveSibling(target.getFileName() + ".part");
+            Files.deleteIfExists(part);
+            HttpURLConnection c = openHttps(m.installerUrl, "application/octet-stream");
             try {
-                Path dir = store.dataDir.resolve("updates"); Files.createDirectories(dir);
-                Path target = dir.resolve("ArtishaConnect-Setup-" + m.versionName + ".exe");
-                Path part = target.resolveSibling(target.getFileName() + ".part");
-                Files.deleteIfExists(part);
-                HttpURLConnection c = openHttps(m.installerUrl, "application/octet-stream");
-                try {
-                    long headerLen = c.getContentLengthLong();
-                    if (headerLen > 0) totalBytes = headerLen;
-                    try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part.toFile())) {
-                        byte[] buf = new byte[64 * 1024]; long done = 0; long last = 0;
-                        long lastSampleNanos = System.nanoTime(), lastSampleBytes = 0;
-                        while (true) {
-                            int n = in.read(buf); if (n < 0) break;
-                            out.write(buf, 0, n); done += n; downloadedBytes = done;
-                            long nowMillis = System.currentTimeMillis();
-                            if (nowMillis - last > 150) {
-                                long nowNanos = System.nanoTime();
-                                long elapsedNanos = Math.max(1, nowNanos - lastSampleNanos);
-                                long instant = (long) ((done - lastSampleBytes) * 1_000_000_000.0 / elapsedNanos);
-                                long previous = downloadSpeedBytesPerSec;
-                                downloadSpeedBytesPerSec = previous <= 0 ? Math.max(0, instant) : Math.max(0, (long) (previous * 0.65 + instant * 0.35));
-                                lastSampleNanos = nowNanos; lastSampleBytes = done; last = nowMillis;
-                                fire();
-                            }
+                long headerLen = c.getContentLengthLong();
+                if (headerLen > 0) totalBytes = headerLen;
+                try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part.toFile())) {
+                    byte[] buf = new byte[64 * 1024]; long done = 0; long last = 0;
+                    long lastSampleNanos = System.nanoTime(), lastSampleBytes = 0;
+                    while (true) {
+                        int n = in.read(buf); if (n < 0) break;
+                        out.write(buf, 0, n); done += n; downloadedBytes = done;
+                        long nowMillis = System.currentTimeMillis();
+                        if (nowMillis - last > 150) {
+                            long nowNanos = System.nanoTime();
+                            long elapsedNanos = Math.max(1, nowNanos - lastSampleNanos);
+                            long instant = (long) ((done - lastSampleBytes) * 1_000_000_000.0 / elapsedNanos);
+                            long previous = downloadSpeedBytesPerSec;
+                            downloadSpeedBytesPerSec = previous <= 0 ? Math.max(0, instant) : Math.max(0, (long) (previous * 0.65 + instant * 0.35));
+                            lastSampleNanos = nowNanos; lastSampleBytes = done; last = nowMillis;
+                            fire();
                         }
                     }
-                } finally { c.disconnect(); }
-                if (m.sizeBytes > 0 && Files.size(part) != m.sizeBytes) throw new IllegalStateException("Размер установщика не совпадает с манифестом");
-                String actual = CoreService.sha256File(part);
-                if (!actual.equalsIgnoreCase(m.sha256)) throw new IllegalStateException("SHA-256 установщика не совпал — файл удалён");
-                Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
-                installerFile = target; phase = Phase.READY_TO_INSTALL;
-                if (store != null) store.addLog(1, "Обновление ПК скачано и проверено: " + target.getFileName());
-            } catch (Exception e) {
-                try { Files.deleteIfExists(store.dataDir.resolve("updates").resolve("ArtishaConnect-Setup-" + m.versionName + ".exe.part")); } catch (Exception ignored) {}
-                error = e.getMessage() == null ? e.toString() : e.getMessage();
-                phase = Phase.ERROR;
-                if (store != null) store.addLog(3, "Загрузка обновления ПК не удалась: " + error);
-            }
-            fire();
+                }
+            } finally { c.disconnect(); }
+            if (m.sizeBytes > 0 && Files.size(part) != m.sizeBytes) throw new IllegalStateException("Размер установщика не совпадает с манифестом");
+            String actual = CoreService.sha256File(part);
+            if (!actual.equalsIgnoreCase(m.sha256)) throw new IllegalStateException("SHA-256 установщика не совпал — файл удалён");
+            Files.move(part, target, StandardCopyOption.REPLACE_EXISTING);
+            installerFile = target; phase = Phase.READY_TO_INSTALL;
+            if (store != null) store.addLog(1, "Обновление ПК скачано и проверено: " + target.getFileName());
+        } catch (Exception e) {
+            try { Files.deleteIfExists(store.dataDir.resolve("updates").resolve("ArtishaConnect-Setup-" + m.versionName + ".exe.part")); } catch (Exception ignored) {}
+            error = e.getMessage() == null ? e.toString() : e.getMessage();
+            phase = Phase.ERROR;
+            if (store != null) store.addLog(3, "Загрузка обновления ПК не удалась: " + error);
         }
+        fire();
     }
 
     public boolean launchInstaller() {

@@ -31,8 +31,12 @@ public final class Theme {
     public static final Color GRID = new Color(24, 64, 94, 70);
 
     private static final Map<String, Font> BASE_FONTS = new HashMap<>();
+    private static final Map<String, Font> SIZED_FONTS = new HashMap<>();
 
-    public static Font font(String weight, float size) {
+    public static synchronized Font font(String weight, float size) {
+        String key = weight + "|" + Float.floatToIntBits(size);
+        Font sized = SIZED_FONTS.get(key);
+        if (sized != null) return sized;
         Font base = BASE_FONTS.get(weight);
         if (base == null) {
             String file = weight + ".ttf";
@@ -44,7 +48,9 @@ public final class Theme {
             }
             BASE_FONTS.put(weight, base);
         }
-        return base.deriveFont(size);
+        sized = base.deriveFont(size);
+        SIZED_FONTS.put(key, sized);
+        return sized;
     }
 
     public static Font regular(float size) { return font("manrope_regular", size); }
@@ -52,7 +58,12 @@ public final class Theme {
     public static Font semibold(float size) { return font("manrope_semibold", size); }
     public static Font bold(float size) { return font("manrope_bold", size); }
     public static Font extrabold(float size) { return font("manrope_extrabold", size); }
-    public static Font mono(float size) { return new Font("Consolas", Font.PLAIN, Math.round(size)); }
+    public static synchronized Font mono(float size) {
+        String key = "mono|" + Float.floatToIntBits(size);
+        Font sized = SIZED_FONTS.get(key);
+        if (sized == null) { sized = new Font("Consolas", Font.PLAIN, Math.round(size)); SIZED_FONTS.put(key, sized); }
+        return sized;
+    }
 
     public static Color alpha(Color c, float a) { return new Color(c.getRed(), c.getGreen(), c.getBlue(), Math.max(0, Math.min(255, Math.round(a * 255)))); }
 
