@@ -81,6 +81,7 @@ public final class RootView extends JPanel {
     private JFrameHost host; // optional callback bridge for dialog / exit / tray
     private Updater updater;
     private Updater.Phase lastUpdatePhase = Updater.Phase.IDLE;
+    private Timer updateInstallTimer;
     private final List<String> activeProcesses = new ArrayList<>();
     private volatile boolean processesScanning = false;
     private volatile long processesRefreshedAt = 0L;
@@ -159,6 +160,7 @@ public final class RootView extends JPanel {
                 Updater.Manifest m = updater.manifest();
                 toast("Доступно обновление ПК " + (m == null ? "" : m.versionName) + " · подробнее в «Ещё»", false);
             }
+            if (p == Updater.Phase.READY_TO_INSTALL && lastUpdatePhase != Updater.Phase.READY_TO_INSTALL) scheduleAutoInstall();
             lastUpdatePhase = p;
             repaint();
         }));
@@ -217,6 +219,7 @@ public final class RootView extends JPanel {
         } finally { content.dispose(); }
         paintSidebar(g);
         paintSnow(g);
+        paintUpdateStatusBar(g);
         paintToast(g);
         g.dispose();
     }
@@ -334,7 +337,7 @@ public final class RootView extends JPanel {
         int lineH = 18; int boxH = 22 + lines.size() * lineH + 4; int boxW = 0;
         for (String line : lines) boxW = Math.max(boxW, Ui.width(g, line, font));
         boxW = Math.min(maxW, boxW + 32);
-        int x = SIDEBAR_W + (w - SIDEBAR_W - boxW) / 2; int y = getHeight() - boxH - 24;
+        int x = SIDEBAR_W + (w - SIDEBAR_W - boxW) / 2; int y = getHeight() - boxH - 24 - (isUpdateBannerActive() ? 88 : 0);
         Ui.fillRound(g, x, y, boxW, boxH, 16, new Color(9, 28, 44, 246));
         Ui.strokeRound(g, x, y, boxW, boxH, 16, toastError ? Theme.alpha(Theme.DANGER, 0.6f) : Theme.alpha(Theme.ACCENT, 0.5f), 1f);
         int ty = y + 10;
@@ -1139,10 +1142,23 @@ public final class RootView extends JPanel {
         toast("Проверяю обновления на GitHub…", false);
     }
 
+    private void scheduleAutoInstall() {
+        if (!live || updater == null || updater.phase() != Updater.Phase.READY_TO_INSTALL) return;
+        if (updateInstallTimer != null) updateInstallTimer.stop();
+        toast("Обновление скачано. Устанавливаю и перезапускаю приложение…", false);
+        updateInstallTimer = new Timer(900, e -> {
+            updateInstallTimer = null;
+            if (updater != null && updater.phase() == Updater.Phase.READY_TO_INSTALL) beginInstall();
+        });
+        updateInstallTimer.setRepeats(false);
+        updateInstallTimer.start();
+    }
+
     private void beginInstall() {
         if (updater == null) return;
+        if (updateInstallTimer != null) { updateInstallTimer.stop(); updateInstallTimer = null; }
         if (updater.launchInstaller()) {
-            toast("Установщик обновления будет открыт через 2 секунды. Приложение закрывается…", false);
+            toast("Устанавливаю обновление и перезапускаю приложение…", false);
             SwingUtilities.invokeLater(() -> { if (host != null) host.exit(); else System.exit(0); });
         } else toast(updater.error() == null ? "Не удалось запустить установщик" : updater.error(), true);
     }
@@ -1185,18 +1201,18 @@ public final class RootView extends JPanel {
             } else if (p == Updater.Phase.DOWNLOADING) {
                 long total = Math.max(1, updater.totalBytes()); long done = updater.downloadedBytes();
                 float frac = Math.min(1f, done / (float) total);
-                Ui.text(g, "Скачано " + formatBytes(done) + " из " + formatBytes(total) + " · " + Math.round(frac * 100) + "%", x + 20, y + 94, Theme.regular(10.6f), Theme.TEXT_SECONDARY);
+                Ui.text(g, "Скачано " + formatBytes(done) + " из " + formatBytes(total) + " · " + Math.round(frac * 100) + "% · " + formatRate(updater.downloadSpeed()), x + 20, y + 94, Theme.regular(10.6f), Theme.TEXT_SECONDARY);
                 Ui.fillRound(g, x + 20, y + 122, w - 40, 6, 3, Theme.SURFACE_HIGH);
                 Shape old = g.getClip(); g.clip(Ui.roundRect(x + 20, y + 122, w - 40, 6, 3)); g.setPaint(new GradientPaint(x + 20, y, Theme.ACCENT_SECONDARY, x + w - 20, y, Theme.ACCENT)); g.fillRect(x + 20, y + 122, (int) ((w - 40) * frac), 6); g.setClip(old);
             } else {
-                Ui.text(g, "Установщик скачан и проверен по SHA-256.", x + 20, y + 94, Theme.regular(10.8f), Theme.TEXT_SECONDARY);
+                Ui.text(g, "Установщик скачан и проверен по SHA-256. Автоматически перезапускаю…", x + 20, y + 94, Theme.regular(10.8f), Theme.TEXT_SECONDARY);
                 int bw = 244, bx = x + 18, by = y + h - 54;
                 boolean hov = isHover(bx, by, bw, 38);
                 Ui.fillRoundGradient(g, bx, by, bw, 38, 13, hov ? new Color(66, 224, 184) : new Color(60, 203, 157), new Color(40, 160, 135));
                 Ui.icon(g, "refresh", bx + 14, by + 11, 16, Color.WHITE, 1.8f);
-                Ui.text(g, "Запустить установщик", bx + 39, by + 10, Theme.semibold(11.7f), Color.WHITE);
+                Ui.text(g, "Установка и перезапуск…", bx + 39, by + 10, Theme.semibold(11.7f), Color.WHITE);
                 addScrolledHotspot(bx, by, bw, 38, this::updateAction);
-                Ui.text(g, "Приложение закроется, установщик Windows обновит его.", x + 20, y + 118, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+                Ui.text(g, "Приложение закроется само; установщик завершит обновление и запустит новую версию.", x + 20, y + 118, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
             }
         } else if (p == Updater.Phase.CHECKING) {
             Ui.icon(g, "refresh", x + 18, y + 43, 22, Theme.ACCENT_SECONDARY, 1.8f);
@@ -1222,6 +1238,60 @@ public final class RootView extends JPanel {
             Ui.text(g, "Канал обновлений: " + AppInfo.UPDATE_MANIFEST_URL.replace("https://", ""), x + 20, y + 88, Theme.regular(9.2f), Theme.TEXT_TERTIARY);
         }
         return y + h + 12;
+    }
+
+    private boolean isUpdateBannerActive() {
+        if (updater == null) return false;
+        Updater.Phase p = updater.phase();
+        return p == Updater.Phase.DOWNLOADING || p == Updater.Phase.READY_TO_INSTALL;
+    }
+
+    /**
+     * Always-visible download/verify/restart strip shown on every page while an OTA update is
+     * being downloaded or handed to the installer. The regular card lives in «Ещё», but the user
+     * should not have to scroll there to see progress after pressing download.
+     */
+    private void paintUpdateStatusBar(Graphics2D g) {
+        if (!isUpdateBannerActive() || updater == null) return;
+        Updater.Phase p = updater.phase();
+        Updater.Manifest m = updater.manifest();
+        int w = getWidth(), h = getHeight();
+        int barX = MAIN_X, barW = w - MAIN_X - RIGHT_MARGIN, barH = 70;
+        int barY = h - barH - 14;
+        boolean ready = p == Updater.Phase.READY_TO_INSTALL;
+        long total = Math.max(1, ready ? Math.max(updater.totalBytes(), updater.downloadedBytes()) : updater.totalBytes());
+        long done = ready ? total : Math.min(updater.downloadedBytes(), total);
+        float frac = ready ? 1f : Math.min(1f, done / (float) total);
+        int percent = Math.max(0, Math.min(100, (int) Math.round(frac * 100)));
+        Ui.fillRound(g, barX, barY, barW, barH, 18, new Color(8, 25, 42, 248));
+        Ui.strokeRound(g, barX, barY, barW, barH, 18, Theme.alpha(ready ? Theme.CONNECTED : Theme.ACCENT, 0.55f), 1.2f);
+        Ui.icon(g, ready ? "refresh" : "download", barX + 18, barY + 16, 22, ready ? Theme.CONNECTED : Theme.ACCENT_SECONDARY, 1.8f);
+        String name = m == null ? "" : m.versionName;
+        Ui.text(g, ready ? "Обновление " + name + " · установка и перезапуск…" : "Загрузка обновления " + name,
+                barX + 50, barY + 11, Theme.semibold(13f), Theme.TEXT_PRIMARY);
+        if (ready) {
+            Ui.text(g, "Файл проверен по SHA-256 · приложение сейчас перезапустится", barX + 50, barY + 29, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
+        } else {
+            long speed = updater.downloadSpeed();
+            String detail = formatBytes(done) + " из " + formatBytes(total) + "  ·  " + formatRate(speed);
+            if (speed > 1024) {
+                long seconds = Math.max(1, (total - done) / speed);
+                detail += "  ·  осталось " + (seconds >= 60 ? (seconds / 60) + " мин " + (seconds % 60) + " с" : seconds + " с");
+            }
+            Ui.text(g, detail, barX + 50, barY + 29, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
+        }
+        String percentText = percent + "%";
+        Ui.textRight(g, percentText, barX + barW - 18, barY + 8, Theme.bold(20), ready ? Theme.CONNECTED : Theme.ACCENT_SECONDARY);
+        int trackX = barX + 18, trackY = barY + 48, trackW = barW - 36, trackH = 8;
+        Ui.fillRound(g, trackX, trackY, trackW, trackH, 4, Theme.SURFACE_HIGH);
+        int fillW = (int) Math.round(trackW * frac);
+        if (fillW > 0) {
+            Shape old = g.getClip();
+            g.clip(Ui.roundRect(trackX, trackY, trackW, trackH, 4));
+            g.setPaint(new GradientPaint(trackX, trackY, ready ? Theme.CONNECTED : Theme.ACCENT_SECONDARY, trackX + trackW, trackY, ready ? Theme.CONNECTED : Theme.ACCENT));
+            g.fillRect(trackX, trackY, Math.max(4, fillW), trackH);
+            g.setClip(old);
+        }
     }
 
     private void openUrl(String url) {

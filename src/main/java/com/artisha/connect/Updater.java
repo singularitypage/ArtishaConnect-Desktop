@@ -32,6 +32,7 @@ public final class Updater {
     private volatile Manifest manifest;
     private volatile String error;
     private volatile long downloadedBytes, totalBytes;
+    private volatile long downloadSpeedBytesPerSec;
     private volatile Path installerFile;
     private volatile boolean manualCheck;
 
@@ -49,8 +50,15 @@ public final class Updater {
     public String error() { return error; }
     public long downloadedBytes() { return downloadedBytes; }
     public long totalBytes() { return totalBytes; }
+    public long downloadSpeed() { return downloadSpeedBytesPerSec; }
     public Path installerFile() { return installerFile; }
     public boolean isManualCheck() { return manualCheck; }
+
+    /** Deterministic state for offscreen screenshot/UI checks only. */
+    void setDemoStateForScreenshots(Phase phase, Manifest manifest, long downloadedBytes, long totalBytes, long downloadSpeed) {
+        this.phase = phase; this.manifest = manifest; this.downloadedBytes = downloadedBytes;
+        this.totalBytes = totalBytes; this.downloadSpeedBytesPerSec = downloadSpeed; this.error = null;
+    }
 
     public void checkAsync(boolean manual) { new Thread(() -> checkNow(manual), "artisha-update-check").start(); }
     /** Blocking update check (used by the worker thread and --check-update). */
@@ -85,7 +93,7 @@ public final class Updater {
             if (phase != Phase.AVAILABLE && phase != Phase.ERROR) return;
             Manifest m = manifest;
             if (m == null) return;
-            phase = Phase.DOWNLOADING; error = null; downloadedBytes = 0; totalBytes = m.sizeBytes; fire();
+            phase = Phase.DOWNLOADING; error = null; downloadedBytes = 0; totalBytes = m.sizeBytes; downloadSpeedBytesPerSec = 0; fire();
             try {
                 Path dir = store.dataDir.resolve("updates"); Files.createDirectories(dir);
                 Path target = dir.resolve("ArtishaConnect-Setup-" + m.versionName + ".exe");
@@ -97,10 +105,20 @@ public final class Updater {
                     if (headerLen > 0) totalBytes = headerLen;
                     try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(part.toFile())) {
                         byte[] buf = new byte[64 * 1024]; long done = 0; long last = 0;
+                        long lastSampleNanos = System.nanoTime(), lastSampleBytes = 0;
                         while (true) {
                             int n = in.read(buf); if (n < 0) break;
                             out.write(buf, 0, n); done += n; downloadedBytes = done;
-                            if (System.currentTimeMillis() - last > 150) { last = System.currentTimeMillis(); fire(); }
+                            long nowMillis = System.currentTimeMillis();
+                            if (nowMillis - last > 150) {
+                                long nowNanos = System.nanoTime();
+                                long elapsedNanos = Math.max(1, nowNanos - lastSampleNanos);
+                                long instant = (long) ((done - lastSampleBytes) * 1_000_000_000.0 / elapsedNanos);
+                                long previous = downloadSpeedBytesPerSec;
+                                downloadSpeedBytesPerSec = previous <= 0 ? Math.max(0, instant) : Math.max(0, (long) (previous * 0.65 + instant * 0.35));
+                                lastSampleNanos = nowNanos; lastSampleBytes = done; last = nowMillis;
+                                fire();
+                            }
                         }
                     }
                 } finally { c.disconnect(); }
@@ -124,14 +142,16 @@ public final class Updater {
         Path file = installerFile;
         if (phase != Phase.READY_TO_INSTALL || file == null || !Files.isRegularFile(file)) return false;
         try {
-            // Close the running app first so its shutdown hook restores the Windows proxy and no
-            // installed files are locked. A tiny detached cmd waits two seconds and then runs the
-            // setup EXE. The updater itself never silently replaces files.
-            Path script = store.dataDir.resolve("updates").resolve("run-update.cmd");
-            Files.createDirectories(script.getParent());
-            String content = "@echo off\r\ntimeout /t 2 /nobreak >nul\r\nstart \"\" \"" + file.toAbsolutePath() + "\"\r\n";
-            Files.write(script, content.getBytes(java.nio.charset.Charset.defaultCharset()));
-            new ProcessBuilder("cmd.exe", "/c", script.toString()).start();
+            // Hand the restart over to the installer before the app exits. In /autoupdate mode the
+            // installer waits for this PID, then stops any leftover app/sing-box processes from the
+            // target folder, installs silently (requesting UAC itself only when the chosen folder
+            // needs it) and launches the updated client again. No wizard, no "close the app first".
+            ProcessBuilder launch = new ProcessBuilder(file.toAbsolutePath().toString(), "/autoupdate", "/quiet", "/pid=" + ProcessHandle.current().pid());
+            launch.directory(file.toAbsolutePath().getParent().toFile());
+            launch.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+            launch.redirectError(ProcessBuilder.Redirect.DISCARD);
+            launch.start();
+            if (store != null) store.addLog(1, "Установщик обновления запущен в автоматическом режиме; приложение перезапустится после установки");
             return true;
         }
         catch (Exception e) { error = "Не удалось запустить установщик: " + e.getMessage(); phase = Phase.ERROR; fire(); return false; }

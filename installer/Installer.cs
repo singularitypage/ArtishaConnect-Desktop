@@ -20,16 +20,20 @@ namespace ArtishaInstall {
         const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ArtishaConnectDesktop";
 
         static int Main(string[] args) {
-            bool quiet = false, noLaunch = false, desktop = true, startMenu = true;
+            bool quiet = false, noLaunch = false, desktop = true, startMenu = true, autoUpdate = false;
             string target = null;
+            int waitPid = 0;
             foreach (string a in args) {
                 string low = a.ToLowerInvariant();
                 if (low == "/quiet" || low == "/s" || low == "/silent") quiet = true;
                 else if (low == "/nolaunch") noLaunch = true;
                 else if (low == "/nodesktop") desktop = false;
                 else if (low == "/nostartmenu") startMenu = false;
+                else if (low == "/autoupdate") autoUpdate = true;
+                else if (low.StartsWith("/pid=")) { int.TryParse(a.Substring(5).Trim('"'), out waitPid); }
                 else if (low.StartsWith("/dir=")) { target = a.Substring(5).Trim('"'); }
             }
+            if (autoUpdate) quiet = true;
             string version = InstallerInfo.Version;
             string existing = ExistingInstallLocation();
             if (target == null && existing != null) target = existing;
@@ -63,6 +67,13 @@ namespace ArtishaInstall {
                 ShowFailure(quiet, "Некорректная папка установки", "Выберите отдельную папку, а не корень диска.");
                 return 1;
             }
+            // In automatic-update mode the installer was started before the running client closed.
+            // Give its shutdown hook time to restore the proxy/stop sing-box, then remove any
+            // lingering app or engine processes from this installation folder so files are never
+            // locked. Manual installs also close a running copy of the app automatically instead
+            // of asking the user to do it first.
+            if (autoUpdate && waitPid > 0) WaitForUpdaterExit(waitPid, 15000);
+            StopRunningTargetProcesses(target, waitPid);
 
             bool needsElevation;
             string error;
@@ -110,7 +121,7 @@ namespace ArtishaInstall {
             } catch (Exception ex) {
                 try { Console.Error.WriteLine("Artisha Connect installer: " + ex); } catch (Exception) {}
                 if (!quiet) MessageBox.Show("Не удалось установить " + AppName + ": " + ex.Message +
-                    "\n\nЕсли приложение запущено, закройте его полностью (включая трей) и повторите установку.",
+                    "\n\nПовторите установку. Установщик сам закрывает запущенную копию приложения.",
                     AppName + " — ошибка установки", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return 1;
             }
@@ -142,6 +153,40 @@ namespace ArtishaInstall {
                 if (!quiet) MessageBox.Show("Не удалось запустить приложение: " + ex.Message, AppName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 else Console.Error.WriteLine("Could not launch Artisha Connect: " + ex.Message);
                 return 2;
+            }
+        }
+
+        static void WaitForUpdaterExit(int pid, int timeoutMs) {
+            try {
+                using (Process process = Process.GetProcessById(pid)) {
+                    if (!process.HasExited) process.WaitForExit(timeoutMs);
+                }
+            } catch (Exception) {}
+        }
+
+        static void StopRunningTargetProcesses(string target, int preferredPid) {
+            string prefix = target.TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            string appExe = Path.Combine(target, AppName + ".exe");
+            for (int round = 0; round < 3; round++) {
+                bool found = false;
+                foreach (string name in new string[] { AppName, "sing-box" }) {
+                    Process[] processes;
+                    try { processes = Process.GetProcessesByName(name); } catch (Exception) { continue; }
+                    foreach (Process process in processes) {
+                        try {
+                            if (process.HasExited) continue;
+                            string path = null;
+                            try { path = process.MainModule.FileName; } catch (Exception) {}
+                            bool sameTarget = path != null && (string.Equals(path, appExe, StringComparison.OrdinalIgnoreCase) || path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                            bool samePid = process.Id == preferredPid;
+                            if (!sameTarget && !samePid) continue;
+                            found = true;
+                            try { process.Kill(); process.WaitForExit(5000); } catch (Exception) {}
+                        } finally { process.Dispose(); }
+                    }
+                }
+                if (!found) break;
+                System.Threading.Thread.Sleep(400);
             }
         }
 
@@ -285,7 +330,7 @@ namespace ArtishaInstall {
 
                 Label intro = new Label();
                 intro.Text = hasExisting
-                    ? "Найдена установленная версия. Выберите папку для установки обновления — файлы будут обновлены на месте. Если приложение запущено, сначала закройте его (включая значок в трее)."
+                    ? "Найдена установленная версия. Выберите папку для установки обновления — файлы будут обновлены на месте. Запущенное приложение будет закрыто автоматически."
                     : "Выберите папку, в которую установить Artisha Connect. Приложение устанавливается для текущего пользователя; при установке в Program Files Windows запросит права администратора.";
                 intro.Location = new Point(24, 98);
                 intro.Size = new Size(572, 54);

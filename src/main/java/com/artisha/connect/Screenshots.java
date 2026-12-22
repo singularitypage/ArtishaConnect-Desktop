@@ -55,6 +55,17 @@ public final class Screenshots {
         view.setPage(RootView.Page.HOME);
         engine.setDemoState(Engine.Phase.DISCONNECTED, "", 0, 0, 0, 0, 0);
         render(view, outDir.resolve("09-home-disconnected.png"));
+        Updater updater = new Updater(store);
+        Updater.Manifest update = new Updater.Manifest();
+        update.versionName = "1.0.7-beta"; update.versionCode = 8; update.sizeBytes = 78_193_664L;
+        update.notes = "Статус-бар загрузки обновлений и автоматическая установка с перезапуском.";
+        view.setUpdater(updater);
+        view.setPage(RootView.Page.MORE);
+        updater.setDemoStateForScreenshots(Updater.Phase.DOWNLOADING, update, 31_400_000L, update.sizeBytes, 4_200_000L);
+        render(view, outDir.resolve("11-update-downloading.png"));
+        updater.setDemoStateForScreenshots(Updater.Phase.READY_TO_INSTALL, update, update.sizeBytes, update.sizeBytes, 0);
+        render(view, outDir.resolve("12-update-ready.png"));
+        updater.setDemoStateForScreenshots(Updater.Phase.IDLE, null, 0, 0, 0);
         System.out.println("SCREENSHOTS_OK " + outDir.toAbsolutePath());
     }
 
