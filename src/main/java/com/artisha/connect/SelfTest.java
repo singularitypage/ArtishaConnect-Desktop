@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Base64;
 
 /** Dependency-free smoke test suite for the desktop core and bundled resources. */
 public final class SelfTest {
@@ -77,10 +78,20 @@ public final class SelfTest {
             String tunConfig = CoreService.buildTunConfig(profiles.get(0), profiles, settings, 19099);
             check(tunConfig.contains("\"type\": \"tun\"") && tunConfig.contains("\"process_name\""), "TUN config keeps Rust TUN inbound and process rules");
             check(tunConfig.contains("\"mtu\": 1400"), "TUN config uses Windows-safe UDP MTU 1400");
+            check(tunConfig.contains("\"stack\": \"system\""), "Windows TUN uses native system stack for stable UDP/WebRTC");
             Path tunFile = tmp.resolve("engine-tun.json"); Files.writeString(tunFile, tunConfig, StandardCharsets.UTF_8);
             Process tunCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", tunFile.toString()).redirectErrorStream(true).start();
             String tunOut = new String(tunCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             check(tunCheck.waitFor() == 0, "sing-box accepts TUN (Wintun) config" + (tunOut.isEmpty() ? "" : ": " + tunOut));
+            String vmessJson = "{\"v\":\"2\",\"ps\":\"VMess UDP Test\",\"add\":\"example.org\",\"port\":\"443\",\"id\":\"11111111-1111-4111-8111-111111111111\",\"aid\":\"0\",\"scy\":\"auto\",\"net\":\"ws\",\"type\":\"none\",\"host\":\"example.org\",\"path\":\"/ws\",\"tls\":\"tls\",\"sni\":\"example.org\"}";
+            String vmessLink = "vmess://" + Base64.getEncoder().encodeToString(vmessJson.getBytes(StandardCharsets.UTF_8));
+            List<Models.Profile> vmessProfiles = CoreService.parseText(vmessLink, "vmess-selftest");
+            String vmessTun = CoreService.buildTunConfig(vmessProfiles.get(0), vmessProfiles, settings, 19099);
+            check(vmessTun.contains("\"packet_encoding\": \"xudp\""), "VMess automatically gets XUDP encoding for Discord RTC/UDP");
+            Path vmessFile = tmp.resolve("engine-vmess-tun.json"); Files.writeString(vmessFile, vmessTun, StandardCharsets.UTF_8);
+            Process vmessCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", vmessFile.toString()).redirectErrorStream(true).start();
+            String vmessOut = new String(vmessCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            check(vmessCheck.waitFor() == 0, "sing-box accepts VMess XUDP TUN config" + (vmessOut.isEmpty() ? "" : ": " + vmessOut));
             check(Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll")), "Wintun driver bundled beside sing-box.exe");
             settings.processRules.clear();
 

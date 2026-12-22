@@ -1,5 +1,12 @@
 # Artisha Connect Desktop — изменения
 
+## 1.0.4-beta — 22 декабря 2026 (Windows x64)
+
+- **Discord RTC / голос / демонстрация экрана через VMess.** У VMess-профилей из share-ссылок и Xray JSON отсутствовал `packet_encoding`; в sing-box значение по умолчанию означает **UDP disabled**. Поэтому TCP-сайты работали, а WebRTC-голос и screen share бесконечно висели в «RTC connecting». Desktop теперь сам выставляет `packet_encoding: "xudp"` для VMess и VLESS, если профиль не задал кодировку явно (Xray-серверы поддерживают XUDP; у VLESS оно уже было).
+- **TUN на Windows:** UDP-стек `mixed` (gVisor) заменён на нативный **`system`** stack — sing-box рекомендует его для Windows, он использует endpoint-independent UDP NAT по умолчанию и стабильнее для WebRTC/Discord RTC; MTU 1400 и рабочий каталог рядом с `wintun.dll` сохранены из 1.0.3.
+- **Проверки:** новый тест разбирает VMess share-ссылку, собирает TUN-конфиг, проверяет `packet_encoding: "xudp"` и валидирует его через `sing-box check`; проверяется `stack: "system"`. Self-test: **32** проверки. Если выбранный профиль — AnyTLS (не поддерживает UDP вовсе), голос/демо Discord через него технически не пойдут — нужен VLESS/VMess/Trojan/Hysteria2/TUIC/Shadowsocks-профиль.
+- **Версия 1.0.4-beta (versionCode 5).** Установщик и OTA прежние; для старых 1.0.2/1.0.3 приложение предложит обновление.
+
 ## 1.0.3-beta — 22 декабря 2026 (Windows x64)
 
 - **TUN для Discord screen share / UDP.** Системный прокси Windows (режим по умолчанию) может проксировать только TCP-приложения, которые его используют: голос и демонстрация экрана Discord (WebRTC/UDP), игры, QUIC и приложения в обход системного прокси через него не идут. Для них нужен режим **«Защита → Режим подключения → TUN (VPN)»**. В интерфейсе теперь прямо написано, что UDP и Discord screen share работают только через TUN.

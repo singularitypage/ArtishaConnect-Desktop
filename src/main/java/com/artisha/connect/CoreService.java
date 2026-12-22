@@ -128,6 +128,7 @@ public final class CoreService {
         log.put("level", "info");
         log.put("timestamp", true);
         config.put("log", log);
+        ensureUdpPacketEncoding(config);
         applyProcessRules(config, settings);
         return Json.pretty(config);
     }
@@ -161,10 +162,38 @@ public final class CoreService {
         // fragmentation thresholds while leaving TCP tuning to the stack.
         for (Object inboundValue : Json.array(config.get("inbounds"))) {
             Map<String, Object> inbound = Json.object(inboundValue);
-            if ("tun".equalsIgnoreCase(Json.str(inbound.get("type")))) inbound.put("mtu", 1400L);
+            if ("tun".equalsIgnoreCase(Json.str(inbound.get("type")))) {
+                inbound.put("mtu", 1400L);
+                // Windows: the gVisor UDP path in "mixed" can stall WebRTC/Discord RTC sessions.
+                // sing-box recommends the native system stack for Windows; it also gets
+                // endpoint-independent UDP NAT by default in 1.14.
+                inbound.put("stack", "system");
+            }
         }
+        ensureUdpPacketEncoding(config);
         applyProcessRules(config, settings);
         return Json.pretty(config);
+    }
+
+    /**
+     * VMess share links (and VMess outbounds imported from Xray JSON) do not carry
+     * packet_encoding. In sing-box its default is "disabled", so every UDP flow — including
+     * Discord RTC/voice and QUIC — is silently dropped even in TUN mode. Xray servers and the
+     * VLESS path already use XUDP; enable it for VMess/VLESS when the profile did not specify
+     * an encoding, without overriding an explicit profile choice.
+     */
+    private static void ensureUdpPacketEncoding(Map<String, Object> config) {
+        Object raw = config.get("outbounds");
+        if (!(raw instanceof List<?>)) return;
+        for (Object item : (List<?>) raw) {
+            if (!(item instanceof Map<?, ?>)) continue;
+            Map<String, Object> outbound = Json.object(item);
+            String type = Json.str(outbound.get("type")).toLowerCase(java.util.Locale.ROOT);
+            if (!type.equals("vless") && !type.equals("vmess")) continue;
+            Object current = outbound.get("packet_encoding");
+            if (current instanceof String && !((String) current).trim().isEmpty()) continue;
+            outbound.put("packet_encoding", "xudp");
+        }
     }
 
     /** Per-process rules are inserted before generic sniff/DNS/geo rules so they take priority. */
