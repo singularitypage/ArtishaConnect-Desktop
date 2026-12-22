@@ -465,6 +465,15 @@ public final class RootView extends JPanel {
     private void powerAction() {
         if (engine.isActive()) { engine.disconnectAsync(); return; }
         if (store.data.selectedProfile() == null) { toast("Сначала добавьте подписку или выберите профиль", true); if (host != null) host.openImport(); return; }
+        if ("TUN".equalsIgnoreCase(store.data.settings.connectionMode) && !Engine.isElevated()) {
+            int ans = javax.swing.JOptionPane.showConfirmDialog(this,
+                "Для TUN-режима нужны права администратора. Перезапустить Artisha Connect от имени администратора?\nБез TUN Discord screen share, голос и игры с UDP работать не будут.",
+                "Artisha Connect · TUN-режим", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
+            if (ans == javax.swing.JOptionPane.YES_OPTION) {
+                if (relaunchElevated()) { if (host != null) host.exit(); else System.exit(0); }
+            }
+            return;
+        }
         engine.connectAsync();
     }
 
@@ -823,7 +832,7 @@ public final class RootView extends JPanel {
         Ui.strokeRound(g, x, cy, cw, 284, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ПОДКЛЮЧЕНИЕ", x + 2, cy);
         Ui.text(g, "Режим подключения", x + 18, cy + 38, Theme.bold(15), Theme.TEXT_PRIMARY);
-        Ui.text(g, "TUN (VPN) — весь трафик компьютера через Wintun-адаптер; системный прокси — только приложения, использующие прокси Windows.", x + 18, cy + 64, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "TUN — весь трафик ПК (TCP + UDP): Discord screen share, игры, QUIC. Системный прокси — только приложения, использующие прокси Windows.", x + 18, cy + 64, Theme.regular(10.2f), Theme.TEXT_SECONDARY);
         int modeW = 204, modeY = cy + 90;
         for (int i = 0; i < 2; i++) {
             boolean active = (i == 0 && !"TUN".equals(s.connectionMode)) || (i == 1 && "TUN".equals(s.connectionMode));

@@ -156,6 +156,13 @@ public final class CoreService {
         config.put("experimental", experimental);
         Map<String, Object> log = Json.object(config.get("log"));
         log.put("level", "info"); log.put("timestamp", true); config.put("log", log);
+        // Android's 9000-byte Wintun-style MTU is too optimistic for Windows PPPoE/LTE paths and
+        // large UDP audio/screen-share packets. 1400 keeps WebRTC/UDP and QUIC comfortably below
+        // fragmentation thresholds while leaving TCP tuning to the stack.
+        for (Object inboundValue : Json.array(config.get("inbounds"))) {
+            Map<String, Object> inbound = Json.object(inboundValue);
+            if ("tun".equalsIgnoreCase(Json.str(inbound.get("type")))) inbound.put("mtu", 1400L);
+        }
         applyProcessRules(config, settings);
         return Json.pretty(config);
     }

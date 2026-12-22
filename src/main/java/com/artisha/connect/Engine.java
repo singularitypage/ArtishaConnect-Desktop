@@ -96,11 +96,23 @@ public final class Engine {
 
     /** True when the current process has an elevated Windows token. */
     public static boolean isElevated() {
+        // `net session` needs the LanmanServer service and returns exit code 2 even for an elevated
+        // administrator on some Windows Home/optimized installs. That made TUN mode (needed for
+        // Discord screen share/voice UDP and QUIC sites) unreachable. whoami /groups always reports
+        // the integrity SID regardless of language or service state.
         try {
-            Process p = new ProcessBuilder("net.exe", "session").redirectErrorStream(true).start();
+            Process p = new ProcessBuilder("whoami.exe", "/groups").redirectErrorStream(true).start();
+            String output = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            if (p.waitFor(4, TimeUnit.SECONDS) && p.exitValue() == 0 &&
+                (output.contains("S-1-16-12288") || output.contains("S-1-16-16384"))) return true;
+        } catch (Exception ignored) {}
+        // Fallback: HKU\S-1-5-19 is the SAM hive of the built-in LocalService account and is only
+        // readable by processes running with administrator rights.
+        try {
+            Process p = new ProcessBuilder("reg.exe", "query", "HKU\\S-1-5-19").redirectErrorStream(true).start();
             p.getInputStream().readAllBytes();
             return p.waitFor(4, TimeUnit.SECONDS) && p.exitValue() == 0;
-        } catch (Exception e) { return false; }
+        } catch (Exception ignored) { return false; }
     }
 
     /** Blocking connect; run from a worker thread (the UI calls connectAsync/toggleAsync). */
@@ -137,7 +149,9 @@ public final class Engine {
                 if (check.exitValue() != 0) throw new IllegalStateException("Конфигурация не прошла проверку sing-box: " + firstLine(checkOut));
 
                 p = new ProcessBuilder(CoreService.singBoxExe().toString(), "run", "-c", cfg.toString(), "--disable-color")
-                    .directory(store.dataDir.toFile()).redirectErrorStream(true).start();
+                // Keep the engine's own directory as cwd so wintun.dll and other DLLs beside
+                // sing-box.exe are always resolved on Windows, independent of the data directory.
+                .directory(CoreService.resource("bin").toFile()).redirectErrorStream(true).start();
                 process = p;
                 final Process running = p;
                 Thread reader = new Thread(() -> {
