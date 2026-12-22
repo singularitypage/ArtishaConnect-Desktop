@@ -1,0 +1,105 @@
+package com.artisha.connect;
+
+import javax.imageio.ImageIO;
+import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Offscreen renderer that produces deterministic screenshots of every desktop page. */
+public final class Screenshots {
+    private Screenshots() {}
+
+    public static void render(Path outDir) throws Exception {
+        System.setProperty("java.awt.headless", "true");
+        Files.createDirectories(outDir);
+        Path temp;
+        try { temp = Files.createTempDirectory(outDir.toAbsolutePath().getParent(), "artisha-desktop-shots-"); }
+        catch (Exception denied) { temp = outDir.resolve("_demo-data").toAbsolutePath(); Files.createDirectories(temp); }
+        Store store = new Store(temp);
+        store.data = demoData();
+        Engine engine = new Engine(store);
+        long now = System.currentTimeMillis();
+        String selectedId = store.data.settings.selectedProfileId;
+        engine.setDemoState(Engine.Phase.CONNECTED, selectedId, now - 22_998_000L, 5_100_000L, 1_013_000L, 6_849_000_000L, 1_024_000_000L);
+        RootView view = new RootView(store, engine, false);
+        view.setSize(1240, 860);
+        view.setMemorySnapshot(new MemoryMonitor.Snapshot(184L * 1024 * 1024, 16L * 1024 * 1024 * 1024, 9_800L * 1024 * 1024, 6_200L * 1024 * 1024));
+        String[] ids = {"demo-vless", "demo-hy2", "demo-tuic", "demo-vmess", "demo-trojan"};
+        int[] lat = {46, 52, 64, 58, 46};
+        for (int i = 0; i < ids.length; i++) view.setLatencyForDemo(ids[i], lat[i]);
+        render(view, outDir.resolve("01-home-connected.png"));
+        store.data.settings.showMemoryUsage = true;
+        render(view, outDir.resolve("02-home-memory.png"));
+        store.data.settings.showMemoryUsage = false;
+        view.setPage(RootView.Page.LOCATIONS); render(view, outDir.resolve("03-locations.png"));
+        view.setPage(RootView.Page.PROTECTION); render(view, outDir.resolve("04-protection.png"));
+        view.setPage(RootView.Page.MORE); render(view, outDir.resolve("05-more.png"));
+        view.setPage(RootView.Page.MORE);
+        // logs have useful content in a real session; seed a few demo lines for the screenshot
+        store.addLog(1, "Соединение: " + store.data.selectedProfile().name + " · vless · artishavpn.hopto.org:9443");
+        store.addLog(1, "Конфигурация собрана Rust-ядром; системный прокси → 127.0.0.1:2080");
+        store.addLog(2, "sing-box: rule-set geosite-ru loaded");
+        view.setPage(RootView.Page.LOGS); render(view, outDir.resolve("06-logs.png"));
+        view.setPage(RootView.Page.LEGAL); render(view, outDir.resolve("07-legal.png"));
+        view.setPage(RootView.Page.ABOUT); render(view, outDir.resolve("08-about.png"));
+        view.setPage(RootView.Page.HOME);
+        engine.setDemoState(Engine.Phase.DISCONNECTED, "", 0, 0, 0, 0, 0);
+        render(view, outDir.resolve("09-home-disconnected.png"));
+        System.out.println("SCREENSHOTS_OK " + outDir.toAbsolutePath());
+    }
+
+    private static void render(RootView view, Path file) throws Exception {
+        BufferedImage image = new BufferedImage(1240, 860, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try { view.paint(g); } finally { g.dispose(); }
+        ImageIO.write(image, "png", file.toFile());
+    }
+
+    public static Models.AppData demoData() {
+        Models.AppData d = new Models.AppData();
+        Models.Settings s = new Models.Settings();
+        s.selectedProfileId = "demo-vless";
+        s.routingMode = "SMART"; s.bypassRu = true; s.blockAds = true; s.autoSelectServer = false;
+        d.settings = s;
+        Models.Subscription sub = new Models.Subscription();
+        sub.id = "demo-sub"; sub.title = "ARTISHA-01"; sub.url = "https://artishavpn.hopto.org/sub/demo-secret-token"; sub.updatedAt = System.currentTimeMillis(); sub.local = false;
+        sub.usedBytes = 35_000_000_000L; sub.totalBytes = 100_000_000_000L; sub.expiresAt = System.currentTimeMillis() + 9L * 24 * 3600 * 1000; sub.updateIntervalHours = 12;
+        sub.profiles = new ArrayList<>();
+        sub.profiles.add(profile("demo-vless", "Протокол VLESS v1", "vless", 9443, "artishavpn.hopto.org"));
+        sub.profiles.add(profile("demo-hy2", "Протокол Hysteria2 v1", "hysteria2", 447, "artishavpn.hopto.org"));
+        sub.profiles.add(profile("demo-tuic", "Протокол TUIC v1", "tuic", 446, "artishavpn.hopto.org"));
+        sub.profiles.add(profile("demo-vmess", "Протокол VLESS v2", "vless", 7443, "artishavpn.hopto.org"));
+        sub.profiles.add(profile("demo-trojan", "ОБХОД № 1 [БЕТА]", "trojan", 8443, "artishavpn.hopto.org"));
+        d.subscriptions.add(sub);
+        return d;
+    }
+
+    private static Models.Profile profile(String id, String name, String type, int port, String server) {
+        Models.Profile p = new Models.Profile();
+        p.id = id; p.name = name; p.type = type; p.port = port; p.server = server; p.subscriptionId = "demo-sub";
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("type", type); out.put("tag", id); out.put("server", server); out.put("server_port", (long) port);
+        if (type.equals("vless")) {
+            out.put("uuid", "00000000-0000-4000-8000-000000000000");
+            Map<String, Object> tls = new LinkedHashMap<>();
+            tls.put("enabled", true);
+            Map<String, Object> reality = new LinkedHashMap<>();
+            reality.put("enabled", true); reality.put("public_key", "demo"); reality.put("short_id", "0000");
+            tls.put("reality", reality); tls.put("server_name", "example.org");
+            out.put("tls", tls);
+        } else if (type.equals("hysteria2")) {
+            out.put("password", "demo"); Map<String, Object> tls = new LinkedHashMap<>(); tls.put("enabled", true); tls.put("server_name", "example.org"); out.put("tls", tls);
+        } else if (type.equals("tuic")) {
+            out.put("uuid", "00000000-0000-4000-8000-000000000000"); out.put("password", "demo"); Map<String, Object> tls = new LinkedHashMap<>(); tls.put("enabled", true); out.put("tls", tls);
+        } else if (type.equals("trojan")) {
+            out.put("password", "demo"); Map<String, Object> tls = new LinkedHashMap<>(); tls.put("enabled", true); tls.put("server_name", "example.org"); out.put("tls", tls);
+        }
+        p.outbound = out;
+        return p;
+    }
+}

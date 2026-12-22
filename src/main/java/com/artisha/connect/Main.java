@@ -1,0 +1,49 @@
+package com.artisha.connect;
+
+import javax.swing.SwingUtilities;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+public final class Main {
+    private Main() {}
+
+    public static void main(String[] args) throws Exception {
+        if (args != null && args.length > 0) {
+            if ("--self-test".equals(args[0])) {
+                int code = SelfTest.run();
+                System.exit(code);
+            }
+            if ("--render-screenshots".equals(args[0])) {
+                Path dir = args.length > 1 ? Paths.get(args[1]) : Paths.get("build", "screenshots");
+                Screenshots.render(dir);
+                System.exit(0);
+            }
+            if ("--version".equals(args[0])) {
+                System.out.println("Artisha Connect Desktop " + AppInfo.VERSION_NAME + " (Beta, code " + AppInfo.VERSION_CODE + ") · artisha-core-rs 0.3.0 · sing-box 1.14.10");
+                return;
+            }
+            if ("--check-update".equals(args[0])) {
+                java.nio.file.Path tmp = java.nio.file.Files.createTempDirectory("artisha-update-check-");
+                Store s = new Store(tmp);
+                String manifest = System.getProperty("artisha.update.manifest", AppInfo.UPDATE_MANIFEST_URL);
+                Updater u = new Updater(s, manifest);
+                u.checkNow(false);
+                System.out.println("UPDATE_PHASE=" + u.phase());
+                System.out.println("CURRENT_VERSION=" + AppInfo.VERSION_NAME + " CURRENT_CODE=" + AppInfo.VERSION_CODE);
+                if (u.manifest() != null) System.out.println("LATEST_VERSION=" + u.manifest().versionName + " LATEST_CODE=" + u.manifest().versionCode + " NOTES=" + u.manifest().notes.replace('\n', ' '));
+                if (u.error() != null) System.out.println("UPDATE_ERROR=" + u.error());
+                System.exit(u.phase() == Updater.Phase.UP_TO_DATE || u.phase() == Updater.Phase.AVAILABLE ? 0 : 1);
+                return;
+            }
+        }
+        SwingUtilities.invokeLater(() -> {
+            try {
+                DesktopApp.launch(Store.defaultStore());
+            } catch (Throwable t) {
+                t.printStackTrace();
+                javax.swing.JOptionPane.showMessageDialog(null, "Не удалось запустить Artisha Connect: " + t, "Artisha Connect", javax.swing.JOptionPane.ERROR_MESSAGE);
+                System.exit(1);
+            }
+        });
+    }
+}

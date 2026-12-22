@@ -1,0 +1,264 @@
+package com.artisha.connect;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+
+/** Owns the bundled sing-box child process and the Windows system-proxy integration. */
+public final class Engine {
+    public enum Phase { DISCONNECTED, CONNECTING, CONNECTED, DISCONNECTING, ERROR }
+
+    public final int mixedPort = 2080;
+    public final int clashPort = 19099;
+    private final Store store;
+    private final Path backupFile;
+    private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+    private final List<Thread> readers = new CopyOnWriteArrayList<>();
+    private volatile Phase phase = Phase.DISCONNECTED;
+    private volatile Process process;
+    private volatile String error;
+    private volatile String connectedProfileId = "";
+    private volatile long connectedAt;
+    private volatile long downloadBytesPerSec, uploadBytesPerSec, downloadTotal, uploadTotal;
+    private volatile Thread statsThread;
+    private final ArrayDeque<String> recent = new ArrayDeque<>();
+    private final Object lifeCycle = new Object();
+
+    public Engine(Store store) {
+        this.store = store;
+        this.backupFile = store.dataDir.resolve("system-proxy-backup.json");
+        Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown, "artisha-shutdown"));
+        // If an earlier process crashed, put the user's proxy settings back before the app is used.
+        try { SystemProxy.restoreIfStale(backupFile, s -> store.addLog(2, s)); } catch (Exception ignored) {}
+    }
+
+    public void addListener(Runnable listener) { listeners.add(listener); }
+    private void notifyListeners() { for (Runnable r : listeners) try { r.run(); } catch (Exception ignored) {} }
+
+    public Phase phase() { return phase; }
+    public boolean isActive() { return phase == Phase.CONNECTED || phase == Phase.CONNECTING; }
+    public String error() { return error; }
+    public String connectedProfileId() { return connectedProfileId; }
+    public long connectedAt() { return connectedAt; }
+    public long downloadRate() { return downloadBytesPerSec; }
+    public long uploadRate() { return uploadBytesPerSec; }
+    public long downloadTotal() { return downloadTotal; }
+    public long uploadTotal() { return uploadTotal; }
+    public Path configFile() { return store.dataDir.resolve("engine-config.json"); }
+
+    /** Deterministic state for offscreen screenshot rendering and UI previews only. */
+    public void setDemoState(Phase phase, String profileId, long connectedAt, long downRate, long upRate, long downTotal, long upTotal) {
+        this.phase = phase;
+        this.connectedProfileId = profileId == null ? "" : profileId;
+        this.connectedAt = connectedAt;
+        this.downloadBytesPerSec = downRate;
+        this.uploadBytesPerSec = upRate;
+        this.downloadTotal = downTotal;
+        this.uploadTotal = upTotal;
+    }
+
+    public void connectAsync() { new Thread(this::connect, "artisha-connect").start(); }
+    public void disconnectAsync() { new Thread(this::disconnect, "artisha-disconnect").start(); }
+
+    public void toggleAsync() {
+        new Thread(() -> { if (isActive()) disconnect(); else connect(); }, "artisha-toggle").start();
+    }
+
+    public void reconnectAsync() {
+        new Thread(() -> {
+            if (!isActive()) return;
+            disconnect();
+            connect();
+        }, "artisha-reconnect").start();
+    }
+
+    public void selectProfile(String id, boolean reconnect) {
+        store.data.settings.selectedProfileId = id == null ? "" : id;
+        store.save();
+        notifyListeners();
+        if (reconnect) reconnectAsync();
+    }
+
+    /** Blocking connect; run from a worker thread (the UI calls connectAsync/toggleAsync). */
+    public void connect() {
+        synchronized (lifeCycle) {
+            if (phase == Phase.CONNECTED || phase == Phase.CONNECTING) return;
+            error = null;
+            connectedProfileId = "";
+            phase = Phase.CONNECTING;
+            notifyListeners();
+            Process p = null;
+            try {
+                Models.Profile selected = store.data.selectedProfile();
+                if (selected == null) throw new IllegalStateException("Сначала добавьте подписку или выберите профиль");
+                if (!CoreService.init()) throw new IllegalStateException("Rust-ядро недоступно: " + CoreService.loadError());
+                String config = CoreService.buildEngineConfig(selected, store.data.allProfiles(), store.data.settings, mixedPort, clashPort);
+                Path cfg = configFile();
+                Files.createDirectories(cfg.getParent());
+                Files.writeString(cfg, config, StandardCharsets.UTF_8);
+                store.addLog(1, "Соединение: " + selected.name + " · " + selected.type + " · " + selected.server + ":" + selected.port);
+                store.addLog(1, "Конфигурация собрана Rust-ядром; системный прокси → 127.0.0.1:" + mixedPort);
+
+                Process check = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", cfg.toString())
+                    .redirectErrorStream(true).start();
+                String checkOut = readAll(check.getInputStream());
+                boolean checkDone = check.waitFor(8, TimeUnit.SECONDS);
+                if (!checkDone) { check.destroyForcibly(); throw new IllegalStateException("Проверка конфигурации sing-box не завершилась"); }
+                if (check.exitValue() != 0) throw new IllegalStateException("Конфигурация не прошла проверку sing-box: " + firstLine(checkOut));
+
+                p = new ProcessBuilder(CoreService.singBoxExe().toString(), "run", "-c", cfg.toString(), "--disable-color")
+                    .directory(store.dataDir.toFile()).redirectErrorStream(true).start();
+                process = p;
+                final Process running = p;
+                Thread reader = new Thread(() -> {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(running.getInputStream(), StandardCharsets.UTF_8))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            synchronized (recent) { recent.addLast(line); while (recent.size() > 10) recent.removeFirst(); }
+                            String low = line.toLowerCase();
+                            int level = (low.contains("error") || low.contains("fatal") || low.contains("panic")) ? 3 : low.contains("warn") ? 2 : 1;
+                            store.addLog(level, line);
+                        }
+                    } catch (Exception ignored) {}
+                }, "sing-box-log");
+                reader.setDaemon(true);
+                reader.start();
+                readers.add(reader);
+
+                boolean ready = false;
+                long deadline = System.currentTimeMillis() + 12000;
+                while (System.currentTimeMillis() < deadline) {
+                    if (!p.isAlive()) throw new IllegalStateException("sing-box завершился: " + lastLines());
+                    if (portOpen(mixedPort)) { ready = true; break; }
+                    Thread.sleep(150);
+                }
+                if (!ready) throw new IllegalStateException("sing-box не открыл локальный прокси за 12 секунд: " + lastLines());
+                if (!SystemProxy.enable(mixedPort, backupFile, s -> store.addLog(1, s))) {
+                    throw new IllegalStateException("Не удалось включить системный прокси Windows");
+                }
+                downloadTotal = 0; uploadTotal = 0; downloadBytesPerSec = 0; uploadBytesPerSec = 0;
+                connectedProfileId = selected.id;
+                connectedAt = System.currentTimeMillis();
+                phase = Phase.CONNECTED;
+                startStats();
+                store.addLog(1, "Подключено: " + selected.name + " через " + CoreService.singBoxVersion() + " и " + CoreService.rustVersion());
+                notifyListeners();
+            } catch (Exception e) {
+                String msg = e.getMessage() == null ? e.toString() : e.getMessage();
+                error = msg;
+                if (p != null) { p.destroy(); try { p.waitFor(1, TimeUnit.SECONDS); } catch (Exception ignored) {} if (p.isAlive()) p.destroyForcibly(); }
+                process = null;
+                SystemProxy.restore(backupFile, s -> store.addLog(1, s));
+                phase = Phase.ERROR;
+                store.addLog(3, "Ошибка подключения: " + msg);
+                notifyListeners();
+            }
+        }
+    }
+
+    public void disconnect() {
+        synchronized (lifeCycle) {
+            if (phase == Phase.DISCONNECTED || phase == Phase.DISCONNECTING) return;
+            phase = Phase.DISCONNECTING;
+            notifyListeners();
+            try { SystemProxy.restore(backupFile, s -> store.addLog(1, s)); } catch (Exception ignored) {}
+            Process p = process;
+            process = null;
+            if (p != null) {
+                p.destroy();
+                try { if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly(); } catch (Exception ignored) {}
+            }
+            Thread s = statsThread; statsThread = null; if (s != null) s.interrupt();
+            connectedProfileId = "";
+            connectedAt = 0;
+            downloadBytesPerSec = 0; uploadBytesPerSec = 0; downloadTotal = 0; uploadTotal = 0;
+            error = null;
+            phase = Phase.DISCONNECTED;
+            store.addLog(1, "Соединение остановлено, системный прокси восстановлен");
+            notifyListeners();
+        }
+    }
+
+    public void shutdown() {
+        try { SystemProxy.restore(backupFile, s -> {}); } catch (Exception ignored) {}
+        Process p = process;
+        if (p != null) { p.destroy(); try { if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroyForcibly(); } catch (Exception ignored) {} }
+        process = null;
+    }
+
+    private void startStats() {
+        Thread t = new Thread(() -> {
+            long lastAt = System.currentTimeMillis();
+            long lastDown = 0, lastUp = 0;
+            while (phase == Phase.CONNECTED && !Thread.currentThread().isInterrupted()) {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + clashPort + "/connections").openConnection();
+                    c.setConnectTimeout(800); c.setReadTimeout(1200);
+                    c.setRequestProperty("Authorization", "Bearer artisha-desktop");
+                    try {
+                        if (c.getResponseCode() == 200) {
+                            Map<String, Object> m = Json.object(Json.parse(readAll(c.getInputStream())));
+                            long down = Json.lng(m.get("downloadTotal"));
+                            long up = Json.lng(m.get("uploadTotal"));
+                            long now = System.currentTimeMillis();
+                            double dt = Math.max(0.2, (now - lastAt) / 1000.0);
+                            if (down >= lastDown) downloadBytesPerSec = (long) ((down - lastDown) / dt);
+                            if (up >= lastUp) uploadBytesPerSec = (long) ((up - lastUp) / dt);
+                            downloadTotal = Math.max(downloadTotal, down);
+                            uploadTotal = Math.max(uploadTotal, up);
+                            lastDown = down; lastUp = up; lastAt = now;
+                            notifyListeners();
+                        }
+                    } finally { c.disconnect(); }
+                } catch (Exception ignored) {}
+                try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+            }
+        }, "sing-box-stats");
+        t.setDaemon(true);
+        statsThread = t;
+        t.start();
+    }
+
+    private String lastLines() {
+        synchronized (recent) {
+            if (recent.isEmpty()) return "нет вывода sing-box";
+            StringBuilder b = new StringBuilder();
+            int skip = Math.max(0, recent.size() - 3);
+            int i = 0;
+            for (String s : recent) { if (i++ >= skip) { if (b.length() > 0) b.append(" | "); b.append(s.trim()); } }
+            return b.toString();
+        }
+    }
+
+    private static String firstLine(String s) {
+        if (s == null) return "";
+        for (String line : s.split("\\R")) if (!line.trim().isEmpty()) return line.trim();
+        return s.trim();
+    }
+
+    private static boolean portOpen(int port) {
+        try (Socket socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", port), 250); return true; }
+        catch (Exception e) { return false; }
+    }
+
+    private static String readAll(java.io.InputStream input) throws Exception {
+        try (java.io.InputStream in = input; java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) >= 0) { out.write(buf, 0, n); if (out.size() > 4 * 1024 * 1024) break; }
+            return out.toString(StandardCharsets.UTF_8);
+        }
+    }
+}

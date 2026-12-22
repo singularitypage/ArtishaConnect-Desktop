@@ -1,0 +1,105 @@
+package com.artisha.connect;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Dependency-free smoke test suite for the desktop core and bundled resources. */
+public final class SelfTest {
+    private SelfTest() {}
+    private static int passed = 0;
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+        passed++;
+        System.out.println("PASS " + message);
+    }
+
+    public static int run() {
+        passed = 0;
+        try {
+            System.setProperty("java.awt.headless", "true");
+            // JSON parser/writer roundtrip
+            String src = "{\"a\":1,\"b\":[true,null,\"Привет\\nмир\",-2.5],\"c\":{\"x\":\"\\u0410\"}}";
+            Map<String, Object> parsed = Json.object(Json.parse(src));
+            check(Json.lng(parsed.get("a")) == 1, "Json: number");
+            check(Json.array(parsed.get("b")).size() == 4, "Json: array");
+            check("А".equals(Json.object(parsed.get("c")).get("x")), "Json: unicode escape");
+            check(Json.compact(Json.parse(Json.pretty(parsed))).equals(Json.compact(parsed)), "Json: pretty/compact roundtrip");
+
+            // Native Rust core through JNI
+            check(CoreService.init(), "Rust JNI loads: " + (CoreService.init() ? "ok" : CoreService.loadError()));
+            check(CoreService.rustVersion().contains("0.3.0"), "Rust core reports 0.3.0");
+            String link = "vless://11111111-1111-4111-8111-111111111111@example.org:443?security=tls&sni=example.org&type=ws&path=%2Fws#Demo%20Node";
+            List<Models.Profile> profiles = CoreService.parseText(link, "local-selftest");
+            check(profiles.size() == 1 && "vless".equals(profiles.get(0).type), "Rust parses VLESS share link");
+            check("Demo Node".equals(profiles.get(0).name), "Rust profile name decoding");
+            String xray = "{\"outbounds\":[{\"tag\":\"X\",\"protocol\":\"vless\",\"settings\":{\"vnext\":[{\"address\":\"example.org\",\"port\":443,\"users\":[{\"id\":\"11111111-1111-4111-8111-111111111111\"}]}]},\"streamSettings\":{\"network\":\"ws\",\"security\":\"tls\",\"wsSettings\":{\"path\":\"/ws\"}}}]}";
+            check(CoreService.parseText(xray, "local-xray").get(0).type.equals("vless"), "Rust parses Xray JSON");
+            String wg = "[Interface]\nPrivateKey = private=\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = pub=\nEndpoint = wg.example.org:51820\nAllowedIPs = 0.0.0.0/0\n";
+            check(CoreService.parseText(wg, "local-wg").get(0).isWireGuard(), "Rust parses WireGuard .conf");
+
+            // Config build via Rust + transform to desktop mixed inbound; validate with bundled sing-box.
+            Models.Settings settings = new Models.Settings(); settings.blockAds = true; settings.bypassRu = true; settings.autoSelectServer = false;
+            String config = CoreService.buildEngineConfig(profiles.get(0), profiles, settings, 2080, 19099);
+            Map<String, Object> cfg = Json.object(Json.parse(config));
+            check("mixed".equals(Json.object(Json.array(cfg.get("inbounds")).get(0)).get("type")), "Desktop config uses mixed inbound");
+            check(cfg.get("experimental") != null && cfg.get("route") != null, "Desktop config has route + clash API");
+            Path tmp;
+            try { tmp = Files.createTempDirectory("artisha-desktop-selftest-"); }
+            catch (Exception denied) {
+                tmp = java.nio.file.Paths.get(System.getProperty("user.home", "."), ".artisha-connect-selftest-" + System.nanoTime());
+                try { Files.createDirectories(tmp); }
+                catch (Exception deniedAgain) {
+                    tmp = CoreService.home().getParent().resolve(".selftest-" + System.nanoTime());
+                    Files.createDirectories(tmp);
+                }
+            }
+            Path cfgFile = tmp.resolve("engine.json"); Files.writeString(cfgFile, config, StandardCharsets.UTF_8);
+            Process checkProc = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", cfgFile.toString()).redirectErrorStream(true).start();
+            String checkOut = new String(checkProc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            check(checkProc.waitFor() == 0, "sing-box 1.14.10 accepts generated config" + (checkOut.isEmpty() ? "" : ": " + checkOut));
+            settings.autoSelectServer = true;
+            String autoCfg = CoreService.buildEngineConfig(profiles.get(0), profiles, settings, 2080, 19099);
+            check(autoCfg.contains("\"default\": \"auto\"") && autoCfg.contains("\"interval\": \"3m\""), "Rust auto-select config (default=auto, interval=3m)");
+
+            // Import + persistence roundtrip
+            Models.Subscription sub = ImportService.importInput(link, "SelfTest");
+            check(sub.profiles.size() == 1 && "SelfTest".equals(sub.title) && sub.local, "ImportService local import");
+            Store store = new Store(tmp.resolve("data"));
+            store.addOrReplaceSubscription(sub, null);
+            check(store.data.selectedProfile() != null && store.data.selectedProfile().id.equals(sub.profiles.get(0).id), "First profile selected after import");
+            Store reopened = new Store(tmp.resolve("data"));
+            check(reopened.data.allProfiles().size() == 1 && reopened.data.settings.selectedProfileId.equals(store.data.settings.selectedProfileId), "Store persistence roundtrip");
+            reopened.data.settings.showMemoryUsage = true; reopened.data.settings.autoSelectServer = true; reopened.save();
+            Store reopened2 = new Store(tmp.resolve("data"));
+            check(reopened2.data.settings.showMemoryUsage && reopened2.data.settings.autoSelectServer, "New settings persisted");
+
+            // Remote metadata + redaction through Rust
+            Models.RemoteMeta meta = CoreService.parseRemoteMetadata("upload=100; download=250; total=1000; expire=1780000000", "12");
+            check(meta.usedBytes == 350 && meta.totalBytes == 1000 && meta.updateIntervalHours == 12 && meta.expiresAt == 1_780_000_000_000L, "Rust remote metadata headers");
+            String redacted = CoreService.redact("password=hunter2 https://example.org/secret/path");
+            check(!redacted.contains("hunter2") && !redacted.contains("secret/path"), "Rust log redaction");
+
+            Updater.Manifest parsedManifest = Updater.parseManifest("{\"versionName\":\"1.0.2-beta\",\"versionCode\":999,\"notes\":\"demo\",\"installer\":{\"url\":\"https://example.org/setup.exe\",\"sha256\":\"" + "a".repeat(64) + "\",\"sizeBytes\":123456}}");
+            check(parsedManifest.versionCode == 999 && parsedManifest.versionName.equals("1.0.2-beta") && parsedManifest.sizeBytes == 123456, "Desktop OTA manifest parser");
+
+            MemoryMonitor.Snapshot mem = MemoryMonitor.sample();
+            check(mem.totalBytes > 0 && mem.appUsedBytes > 0 && mem.freeBytes >= 0, "MemoryMonitor returns real RAM values");
+
+            // Offscreen rendering smoke test for every page
+            Path shots = tmp.resolve("shots");
+            Screenshots.render(shots);
+            check(Files.isRegularFile(shots.resolve("01-home-connected.png")) && Files.size(shots.resolve("01-home-connected.png")) > 20_000, "All desktop pages render offscreen");
+            System.out.println("SELF_TEST_OK passed=" + passed);
+            return 0;
+        } catch (Throwable t) {
+            System.out.println("SELF_TEST_FAILED after " + passed + " checks: " + t);
+            t.printStackTrace(System.out);
+            return 1;
+        }
+    }
+}

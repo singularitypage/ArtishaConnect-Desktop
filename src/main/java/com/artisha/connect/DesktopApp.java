@@ -1,0 +1,112 @@
+package com.artisha.connect;
+
+import javax.imageio.ImageIO;
+import javax.swing.JFrame;
+import javax.swing.SwingUtilities;
+import javax.swing.WindowConstants;
+import java.awt.AWTException;
+import java.awt.Image;
+import java.awt.MenuItem;
+import java.awt.PopupMenu;
+import java.awt.SystemTray;
+import java.awt.TrayIcon;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Creates the main desktop window, tray integration and import dialog wiring. */
+public final class DesktopApp {
+    private DesktopApp() {}
+
+    public static void launch(Store store) {
+        Theme.installDarkUiDefaults();
+        Engine engine = new Engine(store);
+        final JFrame frame = new JFrame("Artisha Connect — Windows · Beta");
+        frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        frame.setMinimumSize(new java.awt.Dimension(1100, 740));
+        frame.setSize(1240, 860);
+        frame.setLocationRelativeTo(null);
+        BufferedImage icon = null;
+        try { icon = ImageIO.read(CoreService.resource("app-icon-512.png").toFile()); frame.setIconImage(icon); } catch (Exception ignored) {}
+        RootView root = new RootView(store, engine, true);
+        Updater updater = new Updater(store);
+        root.setUpdater(updater);
+        frame.setContentPane(root);
+        final AtomicBoolean exiting = new AtomicBoolean(false);
+        final TrayIcon[] trayHolder = new TrayIcon[1];
+
+        Runnable exit = () -> {
+            if (!exiting.compareAndSet(false, true)) return;
+            try { engine.shutdown(); } catch (Exception ignored) {}
+            if (trayHolder[0] != null) { try { SystemTray.getSystemTray().remove(trayHolder[0]); } catch (Exception ignored) {} }
+            frame.dispose();
+            System.exit(0);
+        };
+        root.setHost(new RootView.JFrameHost() {
+            @Override public void openImport() { showImport(frame, root, store, engine); }
+            @Override public void exit() { exit.run(); }
+        });
+        frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        frame.addWindowListener(new WindowAdapter() {
+            @Override public void windowClosing(WindowEvent e) {
+                if (trayHolder[0] != null && !exiting.get()) {
+                    frame.setVisible(false);
+                    try { trayHolder[0].displayMessage("Artisha Connect", "Приложение свёрнуто в трей. Двойной клик — открыть.", TrayIcon.MessageType.INFO); } catch (Exception ignored) {}
+                } else exit.run();
+            }
+        });
+
+        try {
+            if (SystemTray.isSupported() && icon != null) {
+                Image trayImage = icon.getScaledInstance(32, 32, Image.SCALE_SMOOTH);
+                TrayIcon tray = new TrayIcon(trayImage, "Artisha Connect");
+                tray.setImageAutoSize(true);
+                PopupMenu menu = new PopupMenu();
+                MenuItem open = new MenuItem("Открыть Artisha Connect");
+                open.addActionListener(e -> SwingUtilities.invokeLater(() -> { frame.setVisible(true); frame.setExtendedState(JFrame.NORMAL); frame.toFront(); frame.requestFocus(); }));
+                MenuItem connect = new MenuItem("Подключиться / отключиться");
+                connect.addActionListener(e -> engine.toggleAsync());
+                MenuItem quit = new MenuItem("Выход");
+                quit.addActionListener(e -> exit.run());
+                menu.add(open); menu.add(connect); menu.addSeparator(); menu.add(quit);
+                tray.setPopupMenu(menu);
+                tray.addActionListener(e -> SwingUtilities.invokeLater(() -> { frame.setVisible(true); frame.setExtendedState(JFrame.NORMAL); frame.toFront(); }));
+                SystemTray.getSystemTray().add(tray);
+                trayHolder[0] = tray;
+            }
+        } catch (AWTException | UnsupportedOperationException ignored) {}
+
+        frame.setVisible(true);
+        updater.checkAsync(false);
+        if (store.data.settings.autoConnect && store.data.selectedProfile() != null) engine.connectAsync();
+    }
+
+    private static void showImport(JFrame frame, RootView root, Store store, Engine engine) {
+        ImportDialog dialog = new ImportDialog(frame, (text, title) -> {
+            root.toast("Импортирую подписку или конфиг…", false);
+            new Thread(() -> {
+                try {
+                    Models.Subscription sub = ImportService.importInput(text, title);
+                    SwingUtilities.invokeLater(() -> {
+                        boolean active = engine.isActive();
+                        store.addOrReplaceSubscription(sub, null);
+                        store.addLog(1, "Импортировано: " + sub.title + " · профилей " + sub.profiles.size() + (sub.local ? " · локально" : " · " + maskedHost(sub.url)));
+                        root.toast("Добавлено: " + sub.title + " · профилей " + sub.profiles.size(), false);
+                        if (active) engine.reconnectAsync();
+                        root.repaint();
+                    });
+                } catch (Exception e) {
+                    SwingUtilities.invokeLater(() -> { root.toast((e.getMessage() == null ? e.toString() : e.getMessage()), true); root.repaint(); });
+                }
+            }, "artisha-import").start();
+        });
+        dialog.setVisible(true);
+    }
+
+    private static String maskedHost(String url) {
+        try { return java.net.URI.create(url).getHost(); } catch (Exception e) { return "источник"; }
+    }
+}

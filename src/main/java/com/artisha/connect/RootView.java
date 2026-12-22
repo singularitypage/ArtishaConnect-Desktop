@@ -1,0 +1,1184 @@
+package com.artisha.connect;
+
+import javax.imageio.ImageIO;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Cursor;
+import java.awt.Desktop;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.MouseInfo;
+import java.awt.Point;
+import java.awt.RadialGradientPaint;
+import java.awt.Rectangle;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.net.Socket;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** The entire Artisha Connect desktop window is a custom-painted, responsive-retina-safe panel. */
+public final class RootView extends JPanel {
+    public enum Page { HOME, LOCATIONS, PROTECTION, MORE, LOGS, LEGAL, ABOUT }
+
+    private static final int SIDEBAR_W = 236;
+    private static final int MAIN_X = 264;
+    private static final int RIGHT_MARGIN = 28;
+    private static final int HEADER_BOTTOM = 102;
+    private static final String VERSION = AppInfo.VERSION_NAME;
+    private static final String REPO_URL = AppInfo.RELEASES_PAGE;
+
+    private final Store store;
+    private final Engine engine;
+    private final boolean live;
+    private Page page = Page.HOME;
+    private Page previousPage = Page.HOME;
+    private final Map<Page, Integer> scrolls = new EnumMap<>(Page.class);
+    private int homeServerScroll = 0;
+    private int maxPageScroll = 0;
+    private int homeServerMax = 0;
+    private final List<Hotspot> hotspots = new ArrayList<>();
+    private Point hoverPoint = new Point(-1, -1);
+    private MemoryMonitor.Snapshot memory;
+    private final Map<String, Integer> latency = new ConcurrentHashMap<>();
+    private volatile String toast;
+    private long toastUntil;
+    private boolean toastError;
+    private final long startNanos = System.nanoTime();
+    private BufferedImage icon;
+    private final ScheduledExecutorService memoryExecutor;
+    private Timer timer;
+    private JFrameHost host; // optional callback bridge for dialog / exit / tray
+    private Updater updater;
+    private Updater.Phase lastUpdatePhase = Updater.Phase.IDLE;
+    private final List<flake> flakes = new ArrayList<>();
+
+    public interface JFrameHost {
+        void openImport();
+        void exit();
+    }
+
+    private static final class Hotspot { final Rectangle bounds; final Runnable action; Hotspot(Rectangle b, Runnable a) { bounds = b; action = a; } }
+    private static final class flake { float x, phase, speed, radius, sway, alpha; int star; }
+
+    public RootView(Store store, Engine engine, boolean live) {
+        this.store = store;
+        this.engine = engine;
+        this.live = live;
+        setBackground(Theme.BG);
+        setOpaque(true);
+        setDoubleBuffered(true);
+        setFocusable(true);
+        try { icon = ImageIO.read(CoreService.resource("app-icon-512.png").toFile()); } catch (Exception ignored) {}
+        Random rnd = new Random(20261222L);
+        for (int i = 0; i < 14; i++) {
+            flake f = new flake();
+            f.x = rnd.nextFloat(); f.phase = rnd.nextFloat(); f.speed = 0.45f + rnd.nextFloat() * 0.40f;
+            f.radius = 0.65f + rnd.nextFloat() * 1.05f; f.sway = 6f + rnd.nextFloat() * 10f;
+            f.alpha = 0.13f + rnd.nextFloat() * 0.16f; f.star = i % 4 == 0 ? 1 : 0; flakes.add(f);
+        }
+        MouseAdapter mouse = new MouseAdapter() {
+            @Override public void mouseMoved(MouseEvent e) { hoverPoint = e.getPoint(); updateCursor(); repaint(); }
+            @Override public void mouseExited(MouseEvent e) { hoverPoint = new Point(-1, -1); setCursor(Cursor.getDefaultCursor()); repaint(); }
+            @Override public void mousePressed(MouseEvent e) {
+                if (e.getButton() != MouseEvent.BUTTON1) return;
+                for (int i = hotspots.size() - 1; i >= 0; i--) {
+                    Hotspot h = hotspots.get(i);
+                    if (h.bounds.contains(e.getPoint())) { try { h.action.run(); } catch (Exception ex) { toast("Ошибка: " + ex.getMessage(), true); } repaint(); return; }
+                }
+            }
+            @Override public void mouseWheelMoved(MouseWheelEvent e) {
+                int delta = e.getWheelRotation() * 48;
+                if (page == Page.HOME && e.getX() > MAIN_X && e.getY() > 510) {
+                    homeServerScroll = clamp(homeServerScroll + (e.getWheelRotation() > 0 ? 1 : -1), 0, homeServerMax);
+                } else {
+                    int current = scrolls.getOrDefault(page, 0);
+                    scrolls.put(page, clamp(current + delta, 0, maxPageScroll));
+                }
+                repaint();
+            }
+        };
+        addMouseListener(mouse);
+        addMouseMotionListener(mouse);
+        addMouseWheelListener(mouse);
+        engine.addListener(() -> { if (live) SwingUtilities.invokeLater(this::repaint); });
+        memoryExecutor = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "artisha-memory"); t.setDaemon(true); return t; });
+        if (live) {
+            memoryExecutor.scheduleAtFixedRate(() -> { try { memory = MemoryMonitor.sample(); } catch (Throwable ignored) {} }, 0, 2, TimeUnit.SECONDS);
+            timer = new Timer(50, e -> repaint());
+            timer.start();
+        }
+    }
+
+    public void setHost(JFrameHost host) { this.host = host; }
+    public void setUpdater(Updater updater) {
+        this.updater = updater;
+        if (updater != null) updater.addListener(() -> SwingUtilities.invokeLater(() -> {
+            Updater.Phase p = updater.phase();
+            if (p == Updater.Phase.AVAILABLE && lastUpdatePhase != Updater.Phase.AVAILABLE) {
+                Updater.Manifest m = updater.manifest();
+                toast("Доступно обновление ПК " + (m == null ? "" : m.versionName) + " · подробнее в «Ещё»", false);
+            }
+            lastUpdatePhase = p;
+            repaint();
+        }));
+    }
+    public void setPage(Page p) {
+        if (p == Page.LOGS || p == Page.LEGAL || p == Page.ABOUT) {
+            if (this.page != Page.LOGS && this.page != Page.LEGAL && this.page != Page.ABOUT) previousPage = this.page;
+        } else previousPage = p;
+        this.page = p; scrolls.put(p, 0); repaint();
+    }
+    public Page page() { return page; }
+    public void setMemorySnapshot(MemoryMonitor.Snapshot s) { this.memory = s; }
+    public void setLatencyForDemo(String id, int ms) { latency.put(id, ms); }
+    public void toast(String text, boolean error) { this.toast = text; this.toastError = error; this.toastUntil = System.currentTimeMillis() + 4500; repaint(); }
+    private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
+
+    // ------------------------------------------------------------------ input helpers
+    private void addHotspot(int x, int y, int w, int h, Runnable action) { hotspots.add(new Hotspot(new Rectangle(x, y, w, h), action)); }
+    private void addScrolledHotspot(int x, int y, int w, int h, Runnable action) {
+        Rectangle r = new Rectangle(x, y, w, h);
+        if (r.x < SIDEBAR_W || r.y + r.height < HEADER_BOTTOM || r.y > getHeight() - 8) return;
+        hotspots.add(new Hotspot(r, action));
+    }
+    private Hotspot findHotspot(Point p) {
+        for (int i = hotspots.size() - 1; i >= 0; i--) if (hotspots.get(i).bounds.contains(p)) return hotspots.get(i);
+        return null;
+    }
+    private boolean isHover(int x, int y, int w, int h) { return hoverPoint.x >= x && hoverPoint.x < x + w && hoverPoint.y >= y && hoverPoint.y < y + h; }
+    private void updateCursor() { setCursor(findHotspot(hoverPoint) != null ? Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) : Cursor.getDefaultCursor()); }
+
+    // ------------------------------------------------------------------ painting
+    @Override protected void paintComponent(Graphics graphics) {
+        super.paintComponent(graphics);
+        if (getWidth() <= 0 || getHeight() <= 0) return;
+        hotspots.clear();
+        maxPageScroll = 0; homeServerMax = 0;
+        Graphics2D g = (Graphics2D) graphics.create();
+        Ui.antialias(g);
+        paintBackdrop(g);
+        Graphics2D content = (Graphics2D) g.create();
+        content.clipRect(SIDEBAR_W, 0, getWidth() - SIDEBAR_W, getHeight());
+        try {
+            switch (page) {
+                case HOME: paintHome(content); break;
+                case LOCATIONS: paintLocations(content); break;
+                case PROTECTION: paintProtection(content); break;
+                case MORE: paintMore(content); break;
+                case LOGS: paintLogs(content); break;
+                case LEGAL: paintLegal(content); break;
+                case ABOUT: paintAbout(content); break;
+            }
+        } finally { content.dispose(); }
+        paintSidebar(g);
+        paintSnow(g);
+        paintToast(g);
+        g.dispose();
+    }
+
+    private void paintBackdrop(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        g.setPaint(new GradientPaint(0, 0, new Color(7, 20, 35), w, h, new Color(4, 11, 20)));
+        g.fillRect(0, 0, w, h);
+        g.setColor(new Color(24, 64, 94, 34));
+        for (int x = 0; x < w; x += 52) g.drawLine(x, 0, x, h);
+        for (int y = 0; y < h; y += 52) g.drawLine(0, y, w, y);
+        try {
+            g.setPaint(new RadialGradientPaint(new Point(160, 20), 620f, new float[]{0f, 1f}, new Color[]{new Color(28, 156, 242, 44), new Color(28, 156, 242, 0)}));
+            g.fillRect(0, 0, w, h);
+            g.setPaint(new RadialGradientPaint(new Point(w - 80, 160), 520f, new float[]{0f, 1f}, new Color[]{new Color(99, 216, 255, 24), new Color(99, 216, 255, 0)}));
+            g.fillRect(SIDEBAR_W, 0, w - SIDEBAR_W, h);
+        } catch (Exception ignored) {}
+    }
+
+    private void paintSidebar(Graphics2D g) {
+        int h = getHeight();
+        g.setPaint(new GradientPaint(0, 0, new Color(7, 20, 35), 0, h, new Color(3, 10, 19)));
+        g.fillRect(0, 0, SIDEBAR_W, h);
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(SIDEBAR_W - 1, 0, SIDEBAR_W - 1, h);
+        if (icon != null) Ui.drawImage(g, icon, 22, 26, 46, 46);
+        Ui.text(g, "Artisha", 78, 27, Theme.extrabold(18), Theme.TEXT_PRIMARY);
+        float aw = Ui.width(g, "Artisha", Theme.extrabold(18));
+        Ui.text(g, " Connect", 78 + aw, 27, Theme.extrabold(18), Theme.ACCENT_SECONDARY);
+        Ui.text(g, "DESKTOP  ·  WINDOWS", 80, 58, Theme.semibold(8.5f), Theme.TEXT_TERTIARY);
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 94, SIDEBAR_W - 22, 94);
+        Ui.text(g, "НАВИГАЦИЯ", 26, 111, Theme.semibold(9), Theme.TEXT_TERTIARY);
+
+        String[] labels = {"Главная", "Локации", "Защита", "Ещё"};
+        String[] icons = {"home", "globe", "shield", "more"};
+        Page[] pages = {Page.HOME, Page.LOCATIONS, Page.PROTECTION, Page.MORE};
+        int y = 134;
+        for (int i = 0; i < labels.length; i++) {
+            boolean active = page == pages[i] || (pages[i] == Page.MORE && (page == Page.LOGS || page == Page.LEGAL || page == Page.ABOUT));
+            boolean hover = isHover(16, y, 204, 46);
+            if (active) { Ui.fillRound(g, 16, y, 204, 46, 15, Theme.ACCENT_SOFT); Ui.strokeRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.ACCENT, 0.42f), 1f); Ui.fillRound(g, 16, y + 12, 3, 22, 2, Theme.ACCENT_SECONDARY); }
+            else if (hover) Ui.fillRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.SURFACE_HIGH, 0.55f));
+            Ui.icon(g, icons[i], 34, y + 12, 22, active ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY, 1.7f);
+            Ui.text(g, labels[i], 68, y + 11, active ? Theme.bold(13.5f) : Theme.semibold(13.5f), active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+            final Page target = pages[i];
+            addHotspot(16, y, 204, 46, () -> setPage(target));
+            y += 54;
+        }
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 370, SIDEBAR_W - 22, 370);
+        Ui.text(g, "СОСТОЯНИЕ", 26, 387, Theme.semibold(9), Theme.TEXT_TERTIARY);
+
+        Engine.Phase ph = engine.phase();
+        String stTitle, stSub; Color stColor;
+        Models.Profile selected = engine.connectedProfileId().isEmpty() ? store.data.selectedProfile() : store.data.findProfile(engine.connectedProfileId());
+        if (ph == Engine.Phase.CONNECTED) { stTitle = "Подключено"; stSub = selected == null ? "Системный прокси" : selected.name; stColor = Theme.CONNECTED; }
+        else if (ph == Engine.Phase.CONNECTING) { stTitle = "Подключение…"; stSub = selected == null ? "" : selected.name; stColor = Theme.WARNING; }
+        else if (ph == Engine.Phase.ERROR) { stTitle = "Ошибка"; stSub = engine.error() == null ? "Проверьте журнал" : engine.error(); stColor = Theme.DANGER; }
+        else { stTitle = "Отключено"; stSub = selected == null ? "Профиль не выбран" : selected.name; stColor = Theme.TEXT_TERTIARY; }
+        Ui.fillRound(g, 16, 408, 204, 88, 18, Theme.SURFACE);
+        Ui.strokeRound(g, 16, 408, 204, 88, 18, Theme.OUTLINE_SOFT, 1f);
+        g.setColor(stColor); g.fill(new Ellipse2D.Float(30, 426, 8, 8));
+        Ui.text(g, stTitle, 46, 417, Theme.bold(13), Theme.TEXT_PRIMARY);
+        Ui.text(g, Ui.elide(g, stSub, Theme.regular(10.5f), 170), 30, 444, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+        Ui.text(g, ph == Engine.Phase.CONNECTED ? "SYSTEM PROXY · 127.0.0.1:2080" : "ЛОКАЛЬНЫЙ ПРОКСИ 127.0.0.1:2080", 30, 468, Theme.semibold(8.2f), Theme.TEXT_TERTIARY);
+        addHotspot(16, 408, 204, 88, () -> setPage(ph == Engine.Phase.ERROR ? Page.LOGS : Page.HOME));
+
+        Ui.text(g, "ДВИЖОК", 26, 521, Theme.semibold(9), Theme.TEXT_TERTIARY);
+        Ui.fillRound(g, 16, 542, 204, 100, 18, Theme.SURFACE);
+        Ui.strokeRound(g, 16, 542, 204, 100, 18, Theme.OUTLINE_SOFT, 1f);
+        g.setColor(CoreService.init() ? Theme.CONNECTED : Theme.DANGER); g.fill(new Ellipse2D.Float(30, 560, 6, 6));
+        Ui.text(g, "Rust core 0.3.0", 43, 552, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
+        Ui.text(g, "JNI · artisha-core-rs", 30, 576, Theme.regular(10), Theme.TEXT_TERTIARY);
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(30, 599, 204, 599);
+        Ui.text(g, "sing-box 1.14.10 · libbox", 30, 611, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "Windows x64 · Java 17", 30, 627, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+
+        int bottom = h - 76;
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, bottom - 16, SIDEBAR_W - 22, bottom - 16);
+        Ui.text(g, "Artisha Connect " + AppInfo.VERSION_NAME + " · ПК", 26, bottom - 8, Theme.medium(10.2f), Theme.TEXT_SECONDARY);
+        int betaW = Ui.pill(g, "Beta", 26, bottom + 22, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
+        Ui.text(g, "GPL-3.0 · © 2026 Artisha", 26 + betaW + 10, bottom + 15, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+    }
+
+    private boolean snowActive() {
+        Calendar c = Calendar.getInstance();
+        int m = c.get(Calendar.MONTH), d = c.get(Calendar.DAY_OF_MONTH);
+        return m == Calendar.DECEMBER || (m == Calendar.JANUARY && d < 20);
+    }
+
+    private void paintSnow(Graphics2D g) {
+        if (!snowActive()) return;
+        long ms = System.currentTimeMillis();
+        Random rnd = new Random(9922L);
+        for (int i = 0; i < flakes.size(); i++) {
+            flake f = flakes.get(i);
+            float elapsed = (ms % 180000L) / 1000f;
+            float yy = ((f.phase + elapsed * f.speed / 180f) % 1f) * getHeight();
+            float xx = f.x * getWidth() + (float) Math.sin(elapsed * 0.4f + i) * f.sway;
+            float radius = Math.max(0.7f, f.radius);
+            Color col = new Color(230, 245, 255, (int) (f.alpha * 255));
+            g.setColor(col);
+            if (f.star == 1) {
+                Ui.icon(g, "snow", xx - radius * 4, yy - radius * 4, radius * 8, col, 0.85f);
+            } else {
+                g.fill(new Ellipse2D.Float(xx - radius, yy - radius, radius * 2, radius * 2));
+            }
+        }
+    }
+
+    private void paintToast(Graphics2D g) {
+        if (toast == null || System.currentTimeMillis() > toastUntil) return;
+        int w = getWidth(); int maxW = Math.min(620, w - 300);
+        Font font = Theme.medium(12.5f);
+        List<String> lines = Ui.wrap(g, toast, font, maxW - 32);
+        if (lines.size() > 4) lines = lines.subList(0, 4);
+        int lineH = 18; int boxH = 22 + lines.size() * lineH + 4; int boxW = 0;
+        for (String line : lines) boxW = Math.max(boxW, Ui.width(g, line, font));
+        boxW = Math.min(maxW, boxW + 32);
+        int x = SIDEBAR_W + (w - SIDEBAR_W - boxW) / 2; int y = getHeight() - boxH - 24;
+        Ui.fillRound(g, x, y, boxW, boxH, 16, new Color(9, 28, 44, 246));
+        Ui.strokeRound(g, x, y, boxW, boxH, 16, toastError ? Theme.alpha(Theme.DANGER, 0.6f) : Theme.alpha(Theme.ACCENT, 0.5f), 1f);
+        int ty = y + 10;
+        for (String line : lines) { Ui.textCentered(g, line, x + boxW / 2f, ty, font, toastError ? Theme.DANGER : Theme.TEXT_PRIMARY); ty += lineH; }
+    }
+
+    private void paintHeader(Graphics2D g, String title, String subtitle, boolean showStatus) {
+        int w = getWidth();
+        Ui.text(g, title, MAIN_X, 30, Theme.extrabold(29), Theme.TEXT_PRIMARY);
+        Ui.text(g, subtitle, MAIN_X + 1, 71, Theme.regular(12.3f), Theme.TEXT_SECONDARY);
+        if (showStatus) {
+            Engine.Phase ph = engine.phase();
+            String label; Color color; String dotColor = "";
+            switch (ph) {
+                case CONNECTED: { Integer best = bestLatency(); label = "ONLINE" + (best == null ? "" : " · " + best + " МС"); color = Theme.CONNECTED; break; }
+                case CONNECTING: label = "ПОДКЛЮЧЕНИЕ…"; color = Theme.WARNING; break;
+                case DISCONNECTING: label = "ОТКЛЮЧЕНИЕ…"; color = Theme.WARNING; break;
+                case ERROR: label = "ОШИБКА"; color = Theme.DANGER; break;
+                default: label = "STANDBY"; color = Theme.TEXT_SECONDARY;
+            }
+            Font f = Theme.semibold(10.5f);
+            int tw = Ui.width(g, label, f);
+            int pillW = tw + 40; int px = w - RIGHT_MARGIN - pillW; int py = 35;
+            Ui.fillRound(g, px, py, pillW, 30, 15, new Color(9, 27, 43, 235));
+            Ui.strokeRound(g, px, py, pillW, 30, 15, Theme.alpha(color, 0.30f), 1f);
+            g.setColor(color); g.fill(new Ellipse2D.Float(px + 13, py + 11, 7, 7));
+            Ui.text(g, label, px + 27, py + 6, f, color);
+            addHotspot(px, py, pillW, 30, () -> { if (engine.phase() == Engine.Phase.ERROR) setPage(Page.LOGS); });
+        }
+    }
+
+    // ------------------------------------------------------------------ HOME
+    private void paintHome(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintHeader(g, "Главная", "Личный прокси для вашего сервера", true);
+        int contentW = w - MAIN_X - RIGHT_MARGIN;
+        int heroW = Math.min(560, contentW - 330);
+        int heroY = 112, heroH = 390;
+        int rightX = MAIN_X + heroW + 18, rightW = w - RIGHT_MARGIN - rightX;
+        paintHero(g, MAIN_X, heroY, heroW, heroH);
+        int ry = heroY;
+        paintTraffic(g, rightX, ry, rightW, 132); ry += 144;
+        if (store.data.settings.showMemoryUsage) { paintMemory(g, rightX, ry, rightW, 122); ry += 134; }
+        else { paintModeCard(g, rightX, ry, rightW, 122); ry += 134; }
+        paintEngineCard(g, rightX, ry, rightW, Math.max(88, heroY + heroH - ry));
+        int sy = heroY + heroH + 16;
+        paintServerListCard(g, MAIN_X, sy, contentW, h - RIGHT_MARGIN - sy, true);
+    }
+
+    private String formatRate(long bytesPerSecond) { return formatBytes(Math.max(0, bytesPerSecond)) + "/с"; }
+    private String formatDuration(long connectedAt) {
+        if (connectedAt <= 0) return "00:00";
+        long s = Math.max(0, (System.currentTimeMillis() - connectedAt) / 1000);
+        long hh = s / 3600, mm = (s % 3600) / 60, ss = s % 60;
+        return hh > 0 ? String.format(Locale.US, "%02d:%02d:%02d", hh, mm, ss) : String.format(Locale.US, "%02d:%02d", mm, ss);
+    }
+    static String formatBytes(long bytes) {
+        long b = Math.max(0, bytes);
+        if (b < 1024) return b + " Б";
+        String[] units = {"КБ", "МБ", "ГБ", "ТБ"}; double v = b / 1024.0; int i = 0;
+        while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+        double r = Math.round(v * 10.0) / 10.0;
+        String s = Math.abs(r - Math.rint(r)) < 0.05 ? String.valueOf((long) r) : String.format(Locale.US, "%.1f", r).replace('.', ',');
+        return s + " " + units[i];
+    }
+    private static String shortDate(long ts) {
+        if (ts <= 0) return "—";
+        return new SimpleDateFormat("dd.MM.yyyy", Locale.US).format(new java.util.Date(ts));
+    }
+
+    private void paintHero(Graphics2D g, int x, int y, int w, int h) {
+        Engine.Phase ph = engine.phase();
+        Models.Profile selected = engine.connectedProfileId().isEmpty() ? store.data.selectedProfile() : store.data.findProfile(engine.connectedProfileId());
+        boolean connected = ph == Engine.Phase.CONNECTED;
+        boolean connecting = ph == Engine.Phase.CONNECTING || ph == Engine.Phase.DISCONNECTING;
+        Ui.fillRoundGradient(g, x, y, w, h, 30, new Color(15, 44, 71), new Color(7, 24, 42));
+        Ui.strokeRound(g, x, y, w, h, 30, new Color(28, 75, 108), 1.2f);
+        int cx = x + w / 2, cy = y + 187, r = 96; int stroke = 20;
+        long t = System.currentTimeMillis();
+        if (connected) {
+            try {
+                float pulse = 0.10f + 0.05f * (float) Math.sin(t / 700.0);
+                g.setPaint(new RadialGradientPaint(new Point(cx, cy), 158f, new float[]{0f, 0.55f, 1f}, new Color[]{new Color(45, 155, 255, (int) (pulse * 255)), new Color(45, 155, 255, (int) (pulse * 120)), new Color(45, 155, 255, 0)}));
+                g.fill(new Ellipse2D.Float(cx - 158, cy - 158, 316, 316));
+            } catch (Exception ignored) {}
+        }
+        g.setColor(new Color(15, 38, 60)); g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(new Ellipse2D.Float(cx - r, cy - r, r * 2f, r * 2f));
+        if (connected) {
+            int segments = 80; float start = -90f;
+            for (int i = 0; i < segments; i++) {
+                float a0 = start + i * (360f / segments), a1 = a0 + (360f / segments) + 0.8f;
+                float k = i / (float) segments;
+                Color c = new Color((int) (45 + (97 - 45) * k), (int) (155 + (216 - 155) * k), 255);
+                g.setColor(c); g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, a0, a1 - a0, java.awt.geom.Arc2D.OPEN));
+            }
+            // subtle breathing arc like the mobile ring
+            float pulse = (float) (Math.sin(t / 800.0) * 0.5 + 0.5);
+            g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, 0.35f + 0.4f * pulse));
+            g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(new java.awt.geom.Arc2D.Float(cx - r + stroke / 2f, cy - r + stroke / 2f, (r - stroke / 2f) * 2f, (r - stroke / 2f) * 2f, 210, 70, java.awt.geom.Arc2D.OPEN));
+        } else if (connecting) {
+            float angle = (t % 1500L) / 1500f * 360f;
+            g.setPaint(new GradientPaint(cx - r, cy - r, Theme.ACCENT, cx + r, cy + r, Theme.ACCENT_SECONDARY));
+            g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, angle, 95, java.awt.geom.Arc2D.OPEN));
+        }
+        // inner disc
+        g.setColor(new Color(7, 23, 38)); g.fill(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
+        g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, connected ? 0.5f : 0.22f)); g.setStroke(new BasicStroke(1.2f));
+        g.draw(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
+        if (connected || connecting) Ui.icon(g, connected ? "shieldCheck" : "shield", cx - 27, cy - 29, 54, connected ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY, 2.4f);
+        else Ui.icon(g, "power", cx - 28, cy - 30, 56, ph == Engine.Phase.ERROR ? Theme.DANGER : Theme.TEXT_SECONDARY, 2.5f);
+        final int hotR = 114;
+        addHotspot(cx - hotR, cy - hotR, hotR * 2, hotR * 2, this::powerAction);
+
+        // top metrics
+        Ui.icon(g, "up", x + 25, y + 25, 15, Theme.ACCENT_SECONDARY, 1.8f);
+        Ui.text(g, formatRate(engine.uploadRate()), x + 46, y + 23, Theme.semibold(12.2f), Theme.TEXT_SECONDARY);
+        Ui.icon(g, "timer", cx - 48, y + 25, 14, Theme.TEXT_TERTIARY, 1.7f);
+        Ui.text(g, connected ? formatDuration(engine.connectedAt()) : "00:00", cx - 29, y + 23, Theme.medium(12), Theme.TEXT_SECONDARY);
+        Ui.textRight(g, formatRate(engine.downloadRate()), x + w - 26, y + 23, Theme.semibold(12.2f), Theme.ACCENT_SECONDARY);
+        Ui.icon(g, "down", x + w - 40 - Ui.width(g, formatRate(engine.downloadRate()), Theme.semibold(12.2f)), y + 25, 15, Theme.ACCENT, 1.8f);
+
+        String main, sub; Color mainColor;
+        if (connected) { main = store.data.settings.autoSelectServer ? "Авто · лучший сервер" : (selected == null ? "Соединение защищено" : selected.name); sub = store.data.settings.autoSelectServer ? "urltest выбирает лучший доступный узел" : (selected == null ? "" : selected.server + ":" + selected.port + " · " + selected.protocolLabel()); mainColor = Theme.ACCENT_SECONDARY; }
+        else if (connecting) { main = ph == Engine.Phase.CONNECTING ? "Подключение…" : "Отключение…"; sub = selected == null ? "" : selected.name; mainColor = Theme.WARNING; }
+        else if (ph == Engine.Phase.ERROR) { main = "Ошибка подключения"; sub = engine.error() == null ? "Откройте журнал" : engine.error(); mainColor = Theme.DANGER; }
+        else { main = "Нажмите для подключения"; sub = selected == null ? "Сначала импортируйте подписку или конфиг" : (store.data.settings.autoSelectServer ? "Авто · лучший сервер" : selected.name + " · " + selected.server); mainColor = Theme.TEXT_PRIMARY; }
+        Ui.textCentered(g, Ui.elide(g, main, Theme.bold(19), w - 40), cx, y + h - 71, Theme.bold(19), mainColor);
+        Ui.textCentered(g, Ui.elide(g, sub == null ? "" : sub, Theme.regular(11.2f), w - 44), cx, y + h - 40, Theme.regular(11.2f), ph == Engine.Phase.ERROR ? Theme.WARNING : Theme.TEXT_TERTIARY);
+    }
+
+    private void powerAction() {
+        if (engine.isActive()) { engine.disconnectAsync(); return; }
+        if (store.data.selectedProfile() == null) { toast("Сначала добавьте подписку или выберите профиль", true); if (host != null) host.openImport(); return; }
+        engine.connectAsync();
+    }
+
+    private void paintCardBase(Graphics2D g, int x, int y, int w, int h, double radius) {
+        Ui.fillRound(g, x, y, w, h, radius, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, w, h, radius, Theme.OUTLINE_SOFT, 1f);
+    }
+
+    private void paintTraffic(Graphics2D g, int x, int y, int w, int h) {
+        paintCardBase(g, x, y, w, h, 22);
+        Ui.text(g, "ТРАФИК СЕССИИ", x + 18, y + 13, Theme.semibold(9.2f), Theme.TEXT_TERTIARY);
+        Ui.icon(g, "down", x + 18, y + 40, 15, Theme.ACCENT, 1.8f);
+        Ui.text(g, "Скачано", x + 40, y + 37, Theme.regular(10.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, formatBytes(engine.downloadTotal()), x + 18, y + 58, Theme.bold(19), Theme.TEXT_PRIMARY);
+        int half = x + w / 2 + 2;
+        Ui.icon(g, "up", half, y + 40, 15, Theme.ACCENT_SECONDARY, 1.8f);
+        Ui.text(g, "Отправлено", half + 22, y + 37, Theme.regular(10.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, formatBytes(engine.uploadTotal()), half, y + 58, Theme.bold(19), Theme.TEXT_PRIMARY);
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 94, x + w - 18, y + 94);
+        Ui.text(g, "Сессия", x + 18, y + 104, Theme.regular(10), Theme.TEXT_TERTIARY);
+        Ui.textRight(g, formatDuration(engine.connectedAt()), x + w - 18, y + 103, Theme.semibold(10.5f), Theme.TEXT_SECONDARY);
+    }
+
+    private void paintMemory(Graphics2D g, int x, int y, int w, int h) {
+        paintCardBase(g, x, y, w, h, 22);
+        Ui.icon(g, "memory", x + 18, y + 14, 17, Theme.ACCENT_SECONDARY, 1.7f);
+        Ui.text(g, "ОЗУ", x + 41, y + 12, Theme.semibold(9.4f), Theme.TEXT_TERTIARY);
+        MemoryMonitor.Snapshot m = memory;
+        Ui.text(g, m == null ? "…" : formatBytes(m.appUsedBytes), x + w - 18 - Ui.width(g, m == null ? "…" : formatBytes(m.appUsedBytes), Theme.bold(20)), y + 9, Theme.bold(20), Theme.TEXT_PRIMARY);
+        Ui.text(g, "JVM heap + non-heap", x + 18, y + 37, Theme.regular(9.6f), Theme.TEXT_TERTIARY);
+        float frac = m == null ? 0f : m.usedFraction();
+        float bx = x + 18, by = y + 61, bw = w - 36, bh = 5;
+        Ui.fillRound(g, bx, by, bw, bh, bh / 2f, Theme.SURFACE_HIGH);
+        if (frac > 0f) { Shape old = g.getClip(); g.clip(Ui.roundRect(bx, by, bw, bh, bh / 2f)); g.setPaint(new GradientPaint(bx, by, Theme.ACCENT_SECONDARY, bx + bw, by, Theme.ACCENT)); g.fill(new Rectangle((int) bx, (int) by, (int) (bw * frac), (int) bh)); g.setClip(old); }
+        Ui.text(g, m == null ? "Занято — из —" : "Занято " + formatBytes(m.usedBytes) + " из " + formatBytes(m.totalBytes), x + 18, y + 78, Theme.regular(10), Theme.TEXT_SECONDARY);
+        Ui.textRight(g, m == null ? "Свободно —" : "Свободно " + formatBytes(m.freeBytes), x + w - 18, y + 78, Theme.regular(10), Theme.TEXT_TERTIARY);
+    }
+
+    private void paintModeCard(Graphics2D g, int x, int y, int w, int h) {
+        paintCardBase(g, x, y, w, h, 22);
+        Ui.text(g, "РЕЖИМ ПОДКЛЮЧЕНИЯ", x + 18, y + 13, Theme.semibold(9.2f), Theme.TEXT_TERTIARY);
+        Ui.icon(g, "globe", x + 18, y + 39, 22, Theme.ACCENT_SECONDARY, 1.7f);
+        Ui.text(g, "Системный прокси Windows", x + 48, y + 37, Theme.bold(13.2f), Theme.TEXT_PRIMARY);
+        Ui.text(g, "127.0.0.1:2080 · HTTP + SOCKS5", x + 18, y + 71, Theme.medium(10.5f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "Браузеры и приложения, использующие системный прокси", x + 18, y + 92, Theme.regular(9.4f), Theme.TEXT_TERTIARY);
+    }
+
+    private void paintEngineCard(Graphics2D g, int x, int y, int w, int h) {
+        paintCardBase(g, x, y, w, h, 22);
+        Ui.text(g, "ДВИЖОК", x + 18, y + 13, Theme.semibold(9.2f), Theme.TEXT_TERTIARY);
+        g.setColor(Theme.CONNECTED); g.fill(new Ellipse2D.Float(x + 19, y + 38, 7, 7));
+        Ui.text(g, "Rust core 0.3.0 · sing-box 1.14.10", x + 34, y + 32, Theme.semibold(11.4f), Theme.TEXT_PRIMARY);
+        String route = "GLOBAL".equals(store.data.settings.routingMode) ? "Все через прокси" : (store.data.settings.bypassRu ? "Умная · РФ напрямую" : "Умная");
+        if (h >= 112) {
+            Ui.text(g, route + (store.data.settings.blockAds ? " · без рекламы" : ""), x + 18, y + 58, Theme.regular(10.4f), Theme.TEXT_SECONDARY);
+            Ui.text(g, "DNS 1.1.1.1 DoH · rule-set локально", x + 18, y + 78, Theme.regular(9.6f), Theme.TEXT_TERTIARY);
+        } else Ui.text(g, route, x + 18, y + 56, Theme.regular(10.4f), Theme.TEXT_SECONDARY);
+    }
+
+    // ------------------------------------------------------------------ server rows
+    private void paintServerListCard(Graphics2D g, int x, int y, int w, int h, boolean home) {
+        paintCardBase(g, x, y, w, h, 26);
+        List<Models.Profile> profiles = store.data.allProfiles();
+        int totalRows = profiles.size() + 1;
+        Ui.text(g, "СЕРВЕРЫ ПОДКЛЮЧЕНИЯ · " + profiles.size(), x + 20, y + 16, Theme.semibold(9.5f), Theme.TEXT_TERTIARY);
+        Font actionFont = Theme.semibold(10.5f);
+        int addW = 92, pingW = 64;
+        int addX = x + w - 18 - addW, pingX = addX - pingW - 4;
+        boolean pingHover = isHover(pingX, y + 7, pingW, 30);
+        Ui.fillRound(g, pingX, y + 8, pingW, 28, 12, pingHover ? Theme.SURFACE_HIGH : Theme.alpha(Theme.SURFACE_HIGH, 0.55f));
+        Ui.icon(g, "refresh", pingX + 10, y + 15, 14, Theme.ACCENT_SECONDARY, 1.7f);
+        Ui.text(g, "Пинг", pingX + 29, y + 15, actionFont, Theme.ACCENT_SECONDARY);
+        addHotspot(pingX, y + 8, pingW, 28, this::startPing);
+        boolean addHover = isHover(addX, y + 7, addW, 30);
+        Ui.fillRound(g, addX, y + 8, addW, 28, 12, addHover ? Theme.alpha(Theme.ACCENT, 0.25f) : Theme.alpha(Theme.ACCENT, 0.13f));
+        Ui.icon(g, "plus", addX + 10, y + 15, 14, Theme.ACCENT_SECONDARY, 1.7f);
+        Ui.text(g, "Добавить", addX + 29, y + 15, actionFont, Theme.ACCENT_SECONDARY);
+        addHotspot(addX, y + 8, addW, 28, () -> { if (host != null) host.openImport(); });
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 47, x + w - 18, y + 47);
+
+        int rowH = 54, gap = 4, listTop = y + 54, listBottom = y + h - 8;
+        int visible = Math.max(1, (listBottom - listTop) / (rowH + gap));
+        int maxFirst = Math.max(0, totalRows - visible);
+        if (home) homeServerMax = maxFirst;
+        int first = home ? clamp(homeServerScroll, 0, maxFirst) : 0;
+        if (profiles.isEmpty()) {
+            int cy = y + 90;
+            Ui.icon(g, "plus", x + w / 2f - 20, cy, 40, Theme.alpha(Theme.ACCENT_SECONDARY, 0.85f), 1.8f);
+            Ui.textCentered(g, "Пока нет серверов", x + w / 2f, cy + 52, Theme.bold(16), Theme.TEXT_PRIMARY);
+            Ui.textCentered(g, "Импортируйте подписку, share-ссылку или конфиг", x + w / 2f, cy + 80, Theme.regular(11.5f), Theme.TEXT_SECONDARY);
+            int bw = 196; int bx = x + (w - bw) / 2; int by = cy + 108;
+            Ui.fillRoundGradient(g, bx, by, bw, 42, 14, Theme.ACCENT, new Color(58, 137, 255));
+            Ui.textCentered(g, "Импортировать", x + w / 2f, by + 12, Theme.semibold(12), Color.WHITE);
+            addHotspot(bx, by, bw, 42, () -> { if (host != null) host.openImport(); });
+            return;
+        }
+        for (int idx = 0; idx < visible; idx++) {
+            int rowIndex = first + idx;
+            if (rowIndex >= totalRows) break;
+            int ry = listTop + idx * (rowH + gap);
+            boolean auto = rowIndex == 0;
+            Models.Profile p = auto ? null : profiles.get(rowIndex - 1);
+            boolean selected = auto ? store.data.settings.autoSelectServer : (!store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId));
+            paintServerRow(g, x + 14, ry, w - 28, rowH, auto, p, selected);
+            final Models.Profile target = p;
+            addScrolledHotspot(x + 14, ry, w - 28, rowH, auto ? () -> selectAuto() : () -> { if (target != null) selectProfile(target.id); });
+        }
+        if (totalRows > visible) {
+            int dotX = x + w - 12; int trackTop = y + 64; int trackH = Math.max(20, h - 88);
+            Ui.fillRound(g, dotX, trackTop, 3, trackH, 1.5, Theme.OUTLINE_SOFT);
+            double ratio = maxFirst > 0 ? first / (double) maxFirst : 0;
+            Ui.fillRound(g, dotX, trackTop + ratio * (trackH - 30), 3, 30, 1.5, Theme.ACCENT);
+        }
+    }
+
+    private void paintServerRow(Graphics2D g, int x, int y, int w, int h, boolean auto, Models.Profile p, boolean selected) {
+        boolean hover = isHover(x, y, w, h);
+        Shape shape = Ui.roundRect(x, y, w, h, 15);
+        if (selected) { Ui.fillRound(g, x, y, w, h, 15, Theme.alpha(Theme.ACCENT, 0.10f)); Ui.strokeRound(g, x, y, w, h, 15, Theme.alpha(Theme.ACCENT, 0.35f), 1f); }
+        else if (hover) Ui.fillRound(g, x, y, w, h, 15, Theme.alpha(Theme.SURFACE_HIGH, 0.55f));
+        Ui.fillRound(g, x + 10, y + (h - 34) / 2f, 34, 34, 11, auto ? Theme.alpha(Theme.ACCENT, 0.18f) : Theme.SURFACE_HIGH);
+        if (auto) Ui.icon(g, "bolt", x + 18, y + (h - 18) / 2f, 18, Theme.ACCENT_SECONDARY, 1.2f);
+        else Ui.textCentered(g, p.protocolShort(), x + 27, y + (h - 11) / 2f - 1, Theme.bold(8.4f), Theme.ACCENT_SECONDARY);
+        String title = auto ? "Авто · лучший сервер" : p.name;
+        String sub = auto ? "Выбирает лучший узел автоматически" : p.hostLine() + " · " + p.subtitle();
+        int textX = x + 54; int rightReserve = 122;
+        Ui.text(g, Ui.elide(g, title, Theme.semibold(13.2f), w - 54 - rightReserve), textX, y + 8, Theme.semibold(13.2f), Theme.TEXT_PRIMARY);
+        Ui.text(g, Ui.elide(g, sub, Theme.regular(10.1f), w - 54 - rightReserve), textX, y + 29, Theme.regular(10.1f), Theme.TEXT_TERTIARY);
+        if (auto) {
+            int tw = Ui.pill(g, "AUTO", x + w - 110, y + h / 2f, Theme.semibold(9), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.18f));
+            Integer best = bestLatency();
+            if (best != null) Ui.text(g, best + " мс", x + w - 110 + tw + 8, y + h / 2f - 7, Theme.semibold(10.2f), Theme.CONNECTED);
+        } else {
+            Integer ms = latency.get(p.id);
+            if (ms != null) {
+                String text = ms + " мс";
+                int tw = Ui.width(g, text, Theme.semibold(10.4f)) + 18;
+                Ui.fillRound(g, x + w - tw - 42, y + (h - 24) / 2f, tw, 24, 12, Theme.alpha(Theme.CONNECTED, 0.12f));
+                Ui.textRight(g, text, x + w - 42 - 9, y + (h - 19) / 2f, Theme.semibold(10.4f), Theme.CONNECTED);
+            }
+        }
+        Ui.checkbox(g, x + w - 25, y + h / 2f, selected, Theme.ACCENT, Theme.OUTLINE);
+    }
+
+    private Integer bestLatency() {
+        Integer best = null;
+        for (Integer v : latency.values()) if (v != null && v > 0 && (best == null || v < best)) best = v;
+        return best;
+    }
+
+    private void selectProfile(String id) {
+        boolean wasActive = engine.isActive();
+        store.data.settings.autoSelectServer = false;
+        store.data.settings.selectedProfileId = id;
+        store.save();
+        if (wasActive) engine.reconnectAsync(); else repaint();
+    }
+
+    private void selectAuto() {
+        boolean wasActive = engine.isActive();
+        store.data.settings.autoSelectServer = true;
+        store.save();
+        if (wasActive) engine.reconnectAsync(); else repaint();
+    }
+
+    private void startPing() {
+        List<Models.Profile> profiles = store.data.allProfiles();
+        if (profiles.isEmpty()) { toast("Нет серверов для проверки", true); return; }
+        toast("Проверяю задержку " + profiles.size() + " серверов…", false);
+        Thread t = new Thread(() -> {
+            for (Models.Profile p : profiles) {
+                String host = p.server; int port = p.port;
+                long started = System.nanoTime();
+                try (Socket s = new Socket()) { s.connect(new java.net.InetSocketAddress(host, port), 1600); latency.put(p.id, (int) Math.max(1, (System.nanoTime() - started) / 1_000_000)); }
+                catch (Exception e) { latency.remove(p.id); }
+                SwingUtilities.invokeLater(this::repaint);
+            }
+            SwingUtilities.invokeLater(() -> toast("Проверка задержки завершена", false));
+        }, "artisha-ping");
+        t.setDaemon(true); t.start();
+    }
+
+    // ------------------------------------------------------------------ placeholder pages (replaced below)
+    private Models.Subscription currentSubscription() {
+        Models.Subscription cur = store.data.subscriptionOf(store.data.settings.selectedProfileId);
+        if (cur != null) return cur;
+        return store.data.subscriptions.isEmpty() ? null : store.data.subscriptions.get(0);
+    }
+
+    private String maskedUrl(String url) {
+        if (url == null || url.length() < 8) return "локальный импорт";
+        try { URI u = URI.create(url); return (u.getScheme() == null ? "https" : u.getScheme()) + "://" + (u.getHost() == null ? "••••" : u.getHost()) + "/••••"; }
+        catch (Exception e) { return "https://••••"; }
+    }
+
+    private void paintHeaderButton(Graphics2D g, String text, int w, Runnable action) {
+        int bw = 122, bx = w - RIGHT_MARGIN - bw, by = 36;
+        boolean hover = isHover(bx, by, bw, 34);
+        Ui.fillRound(g, bx, by, bw, 34, 14, hover ? Theme.alpha(Theme.ACCENT, 0.27f) : Theme.alpha(Theme.ACCENT, 0.14f));
+        Ui.strokeRound(g, bx, by, bw, 34, 14, Theme.alpha(Theme.ACCENT, 0.38f), 1f);
+        Ui.icon(g, "plus", bx + 12, by + 8, 17, Theme.ACCENT_SECONDARY, 1.8f);
+        Ui.text(g, text, bx + 36, by + 8, Theme.semibold(11.5f), Theme.ACCENT_SECONDARY);
+        addHotspot(bx, by, bw, 34, action);
+    }
+
+    private void paintLocations(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintHeader(g, "Локации", "Подписки, профили и серверы", false);
+        paintHeaderButton(g, "Добавить", w, () -> { if (host != null) host.openImport(); });
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.LOCATIONS, 0);
+        Models.Subscription cur = currentSubscription();
+        int y = 112 - sc;
+        if (cur != null) {
+            Ui.fillRound(g, x, y, cw, 142, 26, Theme.SURFACE);
+            Ui.strokeRound(g, x, y, cw, 142, 26, Theme.OUTLINE_SOFT, 1f);
+            paintSectionLabel(g, "ПОДПИСКА", x + 2, y);
+            Ui.text(g, Ui.elide(g, cur.title, Theme.bold(17), cw - 250), x + 18, y + 38, Theme.bold(17), Theme.TEXT_PRIMARY);
+            Ui.text(g, cur.profiles.size() + " профилей · обновлено " + shortDate(cur.updatedAt) + " " + new SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date(cur.updatedAt)), x + 18, y + 66, Theme.regular(10.6f), Theme.TEXT_SECONDARY);
+            String urlLine = cur.url == null ? "Локальный импорт · " + maskedUrl(null) : maskedUrl(cur.url) + " · " + cur.url.length() + " символов";
+            Ui.text(g, urlLine, x + 18, y + 85, Theme.regular(10.2f), Theme.TEXT_TERTIARY);
+            String quota;
+            if (cur.totalBytes > 0) {
+                long remain = Math.max(0, cur.totalBytes - cur.usedBytes);
+                quota = "Осталось " + formatBytes(remain) + " из " + formatBytes(cur.totalBytes) + (cur.expiresAt > 0 ? " · до " + shortDate(cur.expiresAt) : "");
+            } else quota = cur.url == null ? "Локальный профиль не требует обновления" : "Квота не указана сервером подписки · интервал " + cur.updateIntervalHours + " ч";
+            Ui.text(g, quota, x + 18, y + 104, Theme.medium(10.6f), cur.totalBytes > 0 ? Theme.ACCENT_SECONDARY : Theme.TEXT_TERTIARY);
+
+            int delW = 76, delX = x + cw - 18 - delW, delY = y + 16;
+            boolean delHover = isHover(delX, delY, delW, 30);
+            Ui.fillRound(g, delX, delY, delW, 30, 12, delHover ? Theme.alpha(Theme.DANGER, 0.18f) : Theme.alpha(Theme.DANGER, 0.08f));
+            Ui.strokeRound(g, delX, delY, delW, 30, 12, Theme.alpha(Theme.DANGER, 0.28f), 1f);
+            Ui.icon(g, "trash", delX + 10, delY + 9, 13, Theme.DANGER, 1.6f);
+            Ui.text(g, "Удалить", delX + 29, delY + 8, Theme.semibold(9.8f), Theme.DANGER);
+            final Models.Subscription subForDelete = cur;
+            addScrolledHotspot(delX, delY, delW, 30, () -> confirmRemoveSubscription(subForDelete));
+            if (cur.url != null) {
+                int refW = 94, refX = delX - refW - 6;
+                boolean refHover = isHover(refX, delY, refW, 30);
+                Ui.fillRound(g, refX, delY, refW, 30, 12, refHover ? Theme.alpha(Theme.ACCENT, 0.24f) : Theme.alpha(Theme.ACCENT, 0.11f));
+                Ui.strokeRound(g, refX, delY, refW, 30, 12, Theme.alpha(Theme.ACCENT, 0.36f), 1f);
+                Ui.icon(g, "refresh", refX + 10, delY + 9, 13, Theme.ACCENT_SECONDARY, 1.6f);
+                Ui.text(g, "Обновить", refX + 28, delY + 8, Theme.semibold(9.8f), Theme.ACCENT_SECONDARY);
+                final Models.Subscription subForRefresh = cur;
+                addScrolledHotspot(refX, delY, refW, 30, () -> refreshSubscriptionAsync(subForRefresh));
+            }
+            y += 158;
+        } else {
+            Ui.fillRound(g, x, y, cw, 144, 26, Theme.SURFACE);
+            Ui.strokeRound(g, x, y, cw, 144, 26, Theme.OUTLINE_SOFT, 1f);
+            paintSectionLabel(g, "ПОДПИСКИ", x + 2, y);
+            Ui.text(g, "Пока нет ни одной подписки", x + 18, y + 42, Theme.bold(17), Theme.TEXT_PRIMARY);
+            Ui.text(g, "Вставьте ссылку https://, share-ссылку, sing-box / Xray JSON или WireGuard .conf.", x + 18, y + 72, Theme.regular(11), Theme.TEXT_SECONDARY);
+            Ui.text(g, "Данные хранятся локально в " + store.dataDir.toString(), x + 18, y + 98, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+            y += 160;
+        }
+        Ui.text(g, "ВСЕ СЕРВЕРЫ · " + store.data.allProfiles().size(), x + 4, y + 2, Theme.semibold(9.5f), Theme.TEXT_TERTIARY);
+        y += 26;
+        int rowH = 54, gap = 4;
+        paintServerRow(g, x, y, cw, rowH, true, null, store.data.settings.autoSelectServer);
+        addScrolledHotspot(x, y, cw, rowH, this::selectAuto);
+        y += rowH + gap;
+        for (Models.Profile p : store.data.allProfiles()) {
+            paintServerRow(g, x, y, cw, rowH, false, p, !store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId));
+            final Models.Profile target = p;
+            addScrolledHotspot(x, y, cw, rowH, () -> selectProfile(target.id));
+            y += rowH + gap;
+        }
+        int contentBottom = y + 12;
+        maxPageScroll = Math.max(0, contentBottom - (h - RIGHT_MARGIN));
+        scrolls.put(Page.LOCATIONS, clamp(sc, 0, maxPageScroll));
+    }
+
+    private void refreshSubscriptionAsync(Models.Subscription sub) {
+        if (sub.url == null) { toast("Это локальный импорт — обновлять нечего", false); return; }
+        toast("Обновляю подписку «" + sub.title + "»…", false);
+        Thread t = new Thread(() -> {
+            try {
+                ImportService.Downloaded d = ImportService.download(sub.url);
+                List<Models.Profile> fresh = CoreService.parseText(d.text, sub.id);
+                Models.RemoteMeta meta = CoreService.parseRemoteMetadata(d.userinfo, d.updateInterval);
+                sub.profiles = fresh;
+                sub.usedBytes = meta.usedBytes; sub.totalBytes = meta.totalBytes; sub.expiresAt = meta.expiresAt; sub.updateIntervalHours = meta.updateIntervalHours;
+                sub.updatedAt = System.currentTimeMillis();
+                if (store.data.findProfile(store.data.settings.selectedProfileId) == null) store.data.settings.selectedProfileId = fresh.isEmpty() ? "" : fresh.get(0).id;
+                store.save();
+                store.addLog(1, "Подписка обновлена: " + sub.title + " · " + fresh.size() + " профилей");
+                SwingUtilities.invokeLater(() -> { toast("Подписка обновлена: " + fresh.size() + " профилей", false); repaint(); });
+                if (engine.isActive()) engine.reconnectAsync();
+            } catch (Exception e) {
+                SwingUtilities.invokeLater(() -> { toast("Не удалось обновить подписку: " + e.getMessage(), true); repaint(); });
+            }
+        }, "artisha-refresh");
+        t.setDaemon(true); t.start();
+    }
+
+    private void confirmRemoveSubscription(Models.Subscription sub) {
+        int answer = javax.swing.JOptionPane.showConfirmDialog(this, "Удалить подписку «" + sub.title + "» и её профили?", "Artisha Connect", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
+        if (answer != javax.swing.JOptionPane.YES_OPTION) return;
+        boolean active = engine.isActive();
+        store.removeSubscription(sub.id);
+        store.addLog(1, "Подписка удалена: " + sub.title);
+        if (active) engine.disconnectAsync();
+        scrolls.put(Page.LOCATIONS, 0);
+        repaint();
+    }
+    private void paintSectionLabel(Graphics2D g, String text, int x, int y) {
+        Ui.text(g, text, x + 18, y + 13, Theme.semibold(9.4f), Theme.TEXT_TERTIARY);
+    }
+
+    private void paintToggleRow(Graphics2D g, int x, int y, int w, String title, String subtitle, boolean on, boolean enabled, Runnable action) {
+        boolean hover = enabled && isHover(x, y, w, 58);
+        if (hover) Ui.fillRound(g, x, y, w, 58, 14, Theme.alpha(Theme.SURFACE_HIGH, 0.45f));
+        if (enabled) Ui.toggle(g, x + w - 60, y + 28, on, Theme.ACCENT, Theme.SURFACE_HIGH, Color.WHITE);
+        else { Ui.fillRound(g, x + w - 60, y + 16, 42, 24, 12, Theme.alpha(Theme.SURFACE_HIGH, 0.55f)); g.setColor(Theme.TEXT_TERTIARY); g.fill(new Ellipse2D.Float(x + w - 60 + 4, y + 20, 16, 16)); }
+        Ui.text(g, Ui.elide(g, title, Theme.semibold(12.8f), w - 80), x + 2, y + 6, Theme.semibold(12.8f), enabled ? Theme.TEXT_PRIMARY : Theme.TEXT_TERTIARY);
+        Ui.text(g, Ui.elide(g, subtitle, Theme.regular(10.3f), w - 80), x + 2, y + 29, Theme.regular(10.3f), Theme.TEXT_TERTIARY);
+        if (enabled) addScrolledHotspot(x, y, w, 58, action);
+    }
+
+    private void afterRoutingChange() {
+        store.save();
+        if (engine.isActive()) engine.reconnectAsync();
+        repaint();
+    }
+
+    private void paintProtection(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintHeader(g, "Защита", "Маршрутизация и поведение подключения", false);
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.PROTECTION, 0);
+        int top = 112 - sc;
+        Models.Settings s = store.data.settings;
+
+        Ui.fillRound(g, x, top, cw, 236, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, top, cw, 236, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "МАРШРУТИЗАЦИЯ", x + 2, top);
+        Ui.text(g, "Режим маршрутизации", x + 18, top + 42, Theme.bold(15), Theme.TEXT_PRIMARY);
+        Ui.text(g, "Умная — РФ напрямую, остальное через прокси. Глобальная — весь трафик через прокси.", x + 18, top + 68, Theme.regular(10.4f), Theme.TEXT_SECONDARY);
+        int segW = 112, segX = x + cw - 18 - (segW * 2 + 6), segY = top + 38;
+        for (int i = 0; i < 2; i++) {
+            boolean active = (i == 0 && !"GLOBAL".equals(s.routingMode)) || (i == 1 && "GLOBAL".equals(s.routingMode));
+            int bx = segX + i * (segW + 6);
+            Ui.fillRound(g, bx, segY, segW, 36, 13, active ? Theme.alpha(Theme.ACCENT, 0.22f) : Theme.SURFACE_ELEVATED);
+            Ui.strokeRound(g, bx, segY, segW, 36, 13, active ? Theme.alpha(Theme.ACCENT_SECONDARY, 0.55f) : Theme.OUTLINE_SOFT, 1f);
+            Ui.textCentered(g, i == 0 ? "Умная" : "Глобальная", bx + segW / 2f, segY + 9, active ? Theme.bold(11.6f) : Theme.medium(11.6f), active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+            final String mode = i == 0 ? "SMART" : "GLOBAL";
+            addScrolledHotspot(bx, segY, segW, 36, () -> { store.data.settings.routingMode = mode; afterRoutingChange(); });
+        }
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, top + 98, x + cw - 18, top + 98);
+        paintToggleRow(g, x + 18, top + 104, cw - 36, "Обходить российские ресурсы напрямую", "Домены и IP РФ идут мимо прокси · только в умном режиме", s.bypassRu, true, () -> { store.data.settings.bypassRu = !s.bypassRu; afterRoutingChange(); });
+        paintToggleRow(g, x + 18, top + 162, cw - 36, "Блокировать рекламу", "Локальный rule-set geosite-ads · только в умном режиме", s.blockAds, true, () -> { store.data.settings.blockAds = !s.blockAds; afterRoutingChange(); });
+
+        int cy = top + 252;
+        Ui.fillRound(g, x, cy, cw, 228, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, cy, cw, 228, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ПОДКЛЮЧЕНИЕ", x + 2, cy);
+        paintToggleRow(g, x + 18, cy + 34, cw - 36, "Авто-выбор лучшего сервера", "urltest · интервал 3 минуты · выбирается по доступности", s.autoSelectServer, true, () -> selectAutoToggle());
+        paintToggleRow(g, x + 18, cy + 92, cw - 36, "Автоподключение при запуске", "Запускать sing-box и системный прокси при старте приложения", s.autoConnect, true, () -> { store.data.settings.autoConnect = !s.autoConnect; store.save(); repaint(); });
+        paintToggleRow(g, x + 18, cy + 150, cw - 36, "Kill switch", "На ПК в режиме системного прокси не применяется — нужен TUN-режим", s.killSwitch, false, () -> {});
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, cy + 148, x + cw - 18, cy + 148);
+
+        int sy = cy + 244;
+        Ui.fillRound(g, x, sy, cw, 146, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, sy, cw, 146, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "СИСТЕМА", x + 2, sy);
+        Ui.text(g, "Режим подключения", x + 18, sy + 40, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
+        Ui.textRight(g, "Системный прокси Windows", x + cw - 18, sy + 40, Theme.medium(12), Theme.ACCENT_SECONDARY);
+        Ui.text(g, "Локальный endpoint", x + 18, sy + 69, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
+        Ui.textRight(g, "127.0.0.1:2080 · HTTP + SOCKS5", x + cw - 18, sy + 69, Theme.medium(12), Theme.TEXT_SECONDARY);
+        Ui.text(g, "DNS через прокси", x + 18, sy + 98, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
+        Ui.textRight(g, "DoH 1.1.1.1 · bootstrap напрямую", x + cw - 18, sy + 98, Theme.medium(12), Theme.TEXT_SECONDARY);
+        Ui.text(g, "Kill switch и TUN в этой версии не реализованы: системный прокси не перехватывает весь трафик. ПК-версия использует те же rule-set и sing-box, что и Android.", x + 18, sy + 121, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+
+        int bottom = sy + 146 + 20;
+        maxPageScroll = Math.max(0, bottom - (h - RIGHT_MARGIN));
+        int clamped = clamp(sc, 0, maxPageScroll);
+        if (clamped != sc) scrolls.put(Page.PROTECTION, clamped);
+    }
+
+    private void selectAutoToggle() {
+        Models.Settings s = store.data.settings;
+        s.autoSelectServer = !s.autoSelectServer;
+        afterRoutingChange();
+    }
+    private void paintLinkRow(Graphics2D g, int x, int y, int w, int h, String icon, String title, String subtitle, String trailing, Runnable action) {
+        boolean hover = isHover(x, y, w, h);
+        if (hover) Ui.fillRound(g, x, y, w, h, 14, Theme.alpha(Theme.SURFACE_HIGH, 0.5f));
+        Ui.fillRound(g, x + 10, y + (h - 34) / 2f, 34, 34, 11, Theme.alpha(Theme.ACCENT, 0.15f));
+        Ui.icon(g, icon, x + 19, y + (h - 17) / 2f, 17, Theme.ACCENT_SECONDARY, 1.6f);
+        Ui.text(g, Ui.elide(g, title, Theme.semibold(12.8f), w - 150), x + 54, y + (h - 36) / 2f, Theme.semibold(12.8f), Theme.TEXT_PRIMARY);
+        Ui.text(g, Ui.elide(g, subtitle, Theme.regular(10.1f), w - 150), x + 54, y + (h - 36) / 2f + 21, Theme.regular(10.1f), Theme.TEXT_TERTIARY);
+        if (trailing != null && !trailing.isEmpty()) Ui.textRight(g, trailing, x + w - 34, y + (h - 14) / 2f, Theme.regular(10.4f), Theme.TEXT_TERTIARY);
+        Ui.icon(g, "chevron", x + w - 25, y + (h - 14) / 2f, 14, Theme.TEXT_TERTIARY, 1.7f);
+        if (action != null) addScrolledHotspot(x, y, w, h, action);
+    }
+
+    private void paintMore(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintHeader(g, "Ещё", "Настройки и информация", false);
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.MORE, 0);
+        int y = 112 - sc;
+        Models.Settings s = store.data.settings;
+
+        Ui.fillRound(g, x, y, cw, 240, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 240, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ДИАГНОСТИКА", x + 2, y);
+        paintToggleRow(g, x + 18, y + 34, cw - 36, "Показывать ОЗУ на главной", "Память JVM и устройства обновляется каждые 2 секунды", s.showMemoryUsage, true, () -> { store.data.settings.showMemoryUsage = !s.showMemoryUsage; store.save(); repaint(); });
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 98, x + cw - 18, y + 98);
+        paintLinkRow(g, x + 18, y + 102, cw - 36, 52, "history", "Журнал подключений", "События sing-box, системного прокси и приложения", store.logs.size() > 0 ? String.valueOf(store.logs.size()) : null, () -> setPage(Page.LOGS));
+        paintLinkRow(g, x + 18, y + 156, cw - 36, 52, "doc", "Скопировать диагностику", "Версия, движок, профили, состояние соединения", null, this::copyDiagnostics);
+
+        int cy = y + 258;
+        Ui.fillRound(g, x, cy, cw, 144, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, cy, cw, 144, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ДОКУМЕНТЫ", x + 2, cy);
+        paintLinkRow(g, x + 18, cy + 34, cw - 36, 50, "lock", "Пользовательское соглашение", "Для пользователей в Российской Федерации · редакция 1.0", "Открыть", () -> setPage(Page.LEGAL));
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 54, cy + 86, x + cw - 18, cy + 86);
+        paintLinkRow(g, x + 18, cy + 88, cw - 36, 50, "info", "О приложении и лицензиях", "Artisha Connect " + AppInfo.VERSION_NAME + " · Rust core 0.3.0 · sing-box 1.14.10", "Подробнее", () -> setPage(Page.ABOUT));
+
+        int uy = cy + 162;
+        int bottom = paintUpdateCard(g, x, uy, cw);
+        Ui.text(g, "Artisha Connect для Windows · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 22.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+        bottom += 24;
+        maxPageScroll = Math.max(0, bottom - (h - RIGHT_MARGIN));
+        scrolls.put(Page.MORE, clamp(sc, 0, maxPageScroll));
+    }
+
+    private void updateAction() {
+        if (updater == null) return;
+        Updater.Phase p = updater.phase();
+        if (p == Updater.Phase.READY_TO_INSTALL) { beginInstall(); return; }
+        if (p == Updater.Phase.AVAILABLE) { updater.downloadAsync(); toast("Скачиваю установщик обновления…", false); return; }
+        if (p == Updater.Phase.DOWNLOADING || p == Updater.Phase.CHECKING) return;
+        if (p == Updater.Phase.ERROR && updater.manifest() != null) { updater.downloadAsync(); toast("Повторяю загрузку обновления…", false); return; }
+        updater.checkAsync(true);
+        toast("Проверяю обновления на GitHub…", false);
+    }
+
+    private void beginInstall() {
+        if (updater == null) return;
+        if (updater.launchInstaller()) {
+            toast("Запускаю установщик обновления. Приложение сейчас закроется.", false);
+            new Thread(() -> {
+                try { Thread.sleep(900); } catch (InterruptedException ignored) {}
+                SwingUtilities.invokeLater(() -> { if (host != null) host.exit(); else System.exit(0); });
+            }, "artisha-update-exit").start();
+        } else toast(updater.error() == null ? "Не удалось запустить установщик" : updater.error(), true);
+    }
+
+    /** Draws the OTA update card in «Ещё»; returns the y coordinate after the card. */
+    private int paintUpdateCard(Graphics2D g, int x, int y, int w) {
+        Updater.Phase p = updater == null ? Updater.Phase.IDLE : updater.phase();
+        Updater.Manifest m = updater == null ? null : updater.manifest();
+        int h;
+        switch (p) {
+            case AVAILABLE: h = 222; break;
+            case DOWNLOADING: h = 166; break;
+            case READY_TO_INSTALL: h = 190; break;
+            case ERROR: h = 160; break;
+            default: h = 116;
+        }
+        Ui.fillRound(g, x, y, w, h, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, w, h, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ОБНОВЛЕНИЯ ПК · OTA", x + 2, y);
+        if (m != null && p != Updater.Phase.UP_TO_DATE) {
+            Ui.pill(g, p == Updater.Phase.READY_TO_INSTALL ? "ГОТОВО" : p == Updater.Phase.DOWNLOADING ? "ЗАГРУЗКА" : p == Updater.Phase.ERROR ? "ОШИБКА" : "ДОСТУПНО", x + w - 128, y + 24, Theme.bold(9), p == Updater.Phase.ERROR ? Theme.DANGER : p == Updater.Phase.READY_TO_INSTALL ? Theme.CONNECTED : Theme.ACCENT_SECONDARY, Theme.alpha(p == Updater.Phase.ERROR ? Theme.DANGER : p == Updater.Phase.READY_TO_INSTALL ? Theme.CONNECTED : Theme.ACCENT, 0.15f));
+        } else if (p == Updater.Phase.UP_TO_DATE) {
+            Ui.pill(g, "АКТУАЛЬНО", x + w - 128, y + 24, Theme.bold(9), Theme.CONNECTED, Theme.alpha(Theme.CONNECTED, 0.13f));
+        }
+        if (p == Updater.Phase.AVAILABLE || p == Updater.Phase.DOWNLOADING || p == Updater.Phase.READY_TO_INSTALL) {
+            Ui.icon(g, "download", x + 18, y + 40, 30, Theme.ACCENT_SECONDARY, 1.8f);
+            Ui.text(g, Ui.elide(g, p == Updater.Phase.AVAILABLE ? "Доступно обновление " + m.versionName : p == Updater.Phase.READY_TO_INSTALL ? "Обновление " + m.versionName + " готово" : "Загрузка обновления " + m.versionName, Theme.bold(17), w - 70), x + 60, y + 37, Theme.bold(17), Theme.TEXT_PRIMARY);
+            Ui.text(g, "Установлено " + AppInfo.VERSION_NAME + " (код " + AppInfo.VERSION_CODE + ") → новое " + m.versionName + " (код " + m.versionCode + ")", x + 60, y + 64, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
+            if (p == Updater.Phase.AVAILABLE) {
+                List<String> notes = Ui.wrap(g, m.notes == null || m.notes.isEmpty() ? "Улучшения и исправления ПК-версии." : m.notes, Theme.regular(10.8f), w - 40);
+                int ny = y + 91;
+                for (int i = 0; i < Math.min(notes.size(), 4); i++) { Ui.text(g, notes.get(i), x + 20, ny, Theme.regular(10.8f), Theme.TEXT_SECONDARY); ny += 17; }
+                int bw = 224, bx = x + 18, by = y + h - 54;
+                boolean hov = isHover(bx, by, bw, 38);
+                Ui.fillRoundGradient(g, bx, by, bw, 38, 13, hov ? new Color(66, 171, 255) : Theme.ACCENT, new Color(58, 137, 255));
+                Ui.icon(g, "download", bx + 14, by + 11, 16, Color.WHITE, 1.8f);
+                Ui.text(g, "Скачать и установить", bx + 39, by + 10, Theme.semibold(11.7f), Color.WHITE);
+                addScrolledHotspot(bx, by, bw, 38, this::updateAction);
+                Ui.textRight(g, "Размер " + formatBytes(m.sizeBytes), x + w - 20, by + 12, Theme.regular(10), Theme.TEXT_TERTIARY);
+            } else if (p == Updater.Phase.DOWNLOADING) {
+                long total = Math.max(1, updater.totalBytes()); long done = updater.downloadedBytes();
+                float frac = Math.min(1f, done / (float) total);
+                Ui.text(g, "Скачано " + formatBytes(done) + " из " + formatBytes(total) + " · " + Math.round(frac * 100) + "%", x + 20, y + 94, Theme.regular(10.6f), Theme.TEXT_SECONDARY);
+                Ui.fillRound(g, x + 20, y + 122, w - 40, 6, 3, Theme.SURFACE_HIGH);
+                Shape old = g.getClip(); g.clip(Ui.roundRect(x + 20, y + 122, w - 40, 6, 3)); g.setPaint(new GradientPaint(x + 20, y, Theme.ACCENT_SECONDARY, x + w - 20, y, Theme.ACCENT)); g.fillRect(x + 20, y + 122, (int) ((w - 40) * frac), 6); g.setClip(old);
+            } else {
+                Ui.text(g, "Установщик скачан и проверен по SHA-256.", x + 20, y + 94, Theme.regular(10.8f), Theme.TEXT_SECONDARY);
+                int bw = 244, bx = x + 18, by = y + h - 54;
+                boolean hov = isHover(bx, by, bw, 38);
+                Ui.fillRoundGradient(g, bx, by, bw, 38, 13, hov ? new Color(66, 224, 184) : new Color(60, 203, 157), new Color(40, 160, 135));
+                Ui.icon(g, "refresh", bx + 14, by + 11, 16, Color.WHITE, 1.8f);
+                Ui.text(g, "Запустить установщик", bx + 39, by + 10, Theme.semibold(11.7f), Color.WHITE);
+                addScrolledHotspot(bx, by, bw, 38, this::updateAction);
+                Ui.text(g, "Приложение закроется, установщик Windows обновит его.", x + 20, y + 118, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+            }
+        } else if (p == Updater.Phase.CHECKING) {
+            Ui.icon(g, "refresh", x + 18, y + 43, 22, Theme.ACCENT_SECONDARY, 1.8f);
+            Ui.text(g, "Проверяю обновления…", x + 51, y + 42, Theme.semibold(13.2f), Theme.TEXT_PRIMARY);
+            Ui.text(g, "GitHub Releases · latest.json · " + AppInfo.VERSION_NAME, x + 51, y + 67, Theme.regular(10.4f), Theme.TEXT_SECONDARY);
+            Ui.fillRound(g, x + 20, y + 91, w - 40, 5, 2.5, Theme.SURFACE_HIGH);
+        } else if (p == Updater.Phase.ERROR) {
+            Ui.icon(g, "warning", x + 18, y + 36, 22, Theme.DANGER, 1.8f);
+            Ui.text(g, m == null ? "Не удалось проверить обновления" : "Не удалось скачать обновление", x + 51, y + 36, Theme.semibold(13.2f), Theme.DANGER);
+            List<String> lines = Ui.wrap(g, updater.error() == null ? "Попробуйте позже" : updater.error(), Theme.regular(10.4f), w - 78);
+            int ey = y + 62;
+            for (int i = 0; i < Math.min(2, lines.size()); i++) { Ui.text(g, lines.get(i), x + 51, ey, Theme.regular(10.4f), Theme.TEXT_SECONDARY); ey += 16; }
+            int bw = 142, bx = x + 18, by = y + h - 46;
+            Ui.fillRound(g, bx, by, bw, 32, 12, Theme.alpha(Theme.ACCENT, 0.15f)); Ui.strokeRound(g, bx, by, bw, 32, 12, Theme.alpha(Theme.ACCENT, 0.36f), 1f);
+            Ui.textCentered(g, m == null ? "Повторить проверку" : "Повторить загрузку", bx + bw / 2f, by + 9, Theme.semibold(10.3f), Theme.ACCENT_SECONDARY);
+            addScrolledHotspot(bx, by, bw, 32, this::updateAction);
+        } else {
+            paintLinkRow(g, x + 18, y + 34, w - 36, 50, "download", p == Updater.Phase.UP_TO_DATE ? "Установлена последняя версия" : "Проверить обновления ПК", p == Updater.Phase.UP_TO_DATE ? "Версия " + AppInfo.VERSION_NAME + " · Beta · OTA через GitHub Releases" : "OTA: обновления проверяются автоматически при запуске", p == Updater.Phase.UP_TO_DATE ? null : "Проверить", this::updateAction);
+            if (p == Updater.Phase.UP_TO_DATE) {
+                // Still allow a manual re-check from the trailing chevron area.
+                addScrolledHotspot(x + w - 90, y + 34, 72, 50, this::updateAction);
+            }
+            Ui.text(g, "Канал обновлений: " + AppInfo.UPDATE_MANIFEST_URL.replace("https://", ""), x + 20, y + 88, Theme.regular(9.2f), Theme.TEXT_TERTIARY);
+        }
+        return y + h + 12;
+    }
+
+    private void openUrl(String url) {
+        try {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(URI.create(url));
+                toast("Открываю в браузере: " + url, false);
+            } else toast("Не удалось открыть браузер. Ссылка: " + url, true);
+        } catch (Exception e) { toast("Не удалось открыть браузер: " + e.getMessage(), true); }
+    }
+
+    private void copyDiagnostics() {
+        Models.Profile selected = store.data.selectedProfile();
+        String text = "Artisha Connect для Windows " + VERSION + "\n" +
+            "Rust: " + CoreService.rustVersion() + "\n" +
+            "sing-box: " + CoreService.singBoxVersion() + "\n" +
+            "Состояние: " + engine.phase() + (engine.error() == null ? "" : " · " + engine.error()) + "\n" +
+            "Профилей: " + store.data.allProfiles().size() + "\n" +
+            "Выбрано: " + (selected == null ? "—" : selected.name + " · " + selected.type + " · " + selected.server + ":" + selected.port) + "\n" +
+            "Маршрутизация: " + store.data.settings.routingMode + " · autoSelect=" + store.data.settings.autoSelectServer + " · bypassRu=" + store.data.settings.bypassRu + " · blockAds=" + store.data.settings.blockAds + "\n" +
+            "Режим: системный прокси Windows 127.0.0.1:2080\n";
+        copyToClipboard(CoreService.redact(text));
+        toast("Диагностика скопирована в буфер обмена", false);
+    }
+
+    private void copyToClipboard(String text) {
+        try { Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null); }
+        catch (Exception e) { toast("Не удалось скопировать: " + e.getMessage(), true); }
+    }
+
+    private void paintSubHeader(Graphics2D g, String title, String subtitle) {
+        boolean hover = isHover(MAIN_X, 32, 36, 36);
+        Ui.fillRound(g, MAIN_X, 32, 36, 36, 13, hover ? Theme.SURFACE_HIGH : Theme.SURFACE);
+        Ui.strokeRound(g, MAIN_X, 32, 36, 36, 13, Theme.OUTLINE_SOFT, 1f);
+        Ui.icon(g, "back", MAIN_X + 9, 41, 18, Theme.TEXT_SECONDARY, 1.8f);
+        addHotspot(MAIN_X, 32, 36, 36, () -> setPage(previousPage));
+        Ui.text(g, title, MAIN_X + 48, 31, Theme.extrabold(27), Theme.TEXT_PRIMARY);
+        Ui.text(g, subtitle, MAIN_X + 49, 70, Theme.regular(11.7f), Theme.TEXT_SECONDARY);
+    }
+
+    private void paintSmallHeaderButton(Graphics2D g, String label, int right, int y, Runnable action) {
+        Font f = Theme.semibold(10.2f);
+        int bw = Ui.width(g, label, f) + 26; int bx = right - bw;
+        boolean hover = isHover(bx, y, bw, 30);
+        Ui.fillRound(g, bx, y, bw, 30, 12, hover ? Theme.SURFACE_HIGH : Theme.alpha(Theme.SURFACE_HIGH, 0.6f));
+        Ui.strokeRound(g, bx, y, bw, 30, 12, Theme.OUTLINE_SOFT, 1f);
+        Ui.textCentered(g, label, bx + bw / 2f, y + 8, f, Theme.TEXT_SECONDARY);
+        addHotspot(bx, y, bw, 30, action);
+    }
+
+    private void paintLogs(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintSubHeader(g, "Журнал подключений", "События sing-box, системного прокси и приложения");
+        paintSmallHeaderButton(g, "Очистить", w - RIGHT_MARGIN - 80, 38, () -> { store.logs.clear(); repaint(); });
+        paintSmallHeaderButton(g, "Скопировать", w - RIGHT_MARGIN - 166, 38, () -> {
+            StringBuilder b = new StringBuilder();
+            for (Store.LogEntry e : store.snapshotLogs()) b.append(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(e.timestamp))).append("  ").append(e.message).append("\n");
+            copyToClipboard(b.toString()); toast("Журнал скопирован", false);
+        });
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.LOGS, 0);
+        List<Store.LogEntry> logs = store.snapshotLogs();
+        Ui.fillRound(g, x, 112, cw, h - 112 - RIGHT_MARGIN, 24, Theme.SURFACE);
+        Ui.strokeRound(g, x, 112, cw, h - 112 - RIGHT_MARGIN, 24, Theme.OUTLINE_SOFT, 1f);
+        if (logs.isEmpty()) {
+            Ui.textCentered(g, "Журнал пока пуст", x + cw / 2f, 188, Theme.bold(16), Theme.TEXT_SECONDARY);
+            Ui.textCentered(g, "Подключитесь к серверу или импортируйте подписку — события появятся здесь.", x + cw / 2f, 218, Theme.regular(11.5f), Theme.TEXT_TERTIARY);
+            return;
+        }
+        int y = 128 - sc;
+        int lineH = 17;
+        // Newest at the top so that the most relevant events are visible without scrolling.
+        for (int i = logs.size() - 1; i >= 0; i--) {
+            Store.LogEntry e = logs.get(i);
+            Color lvl = e.level >= 3 ? Theme.DANGER : e.level == 2 ? Theme.WARNING : Theme.ACCENT_SECONDARY;
+            String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(e.timestamp));
+            if (y + lineH > 112 && y < h - RIGHT_MARGIN) {
+                Ui.text(g, time, x + 20, y, Theme.mono(10.5f), Theme.TEXT_TERTIARY);
+                g.setColor(lvl); g.fill(new Ellipse2D.Float(x + 82, y + 6, 5, 5));
+            }
+            List<String> lines = Ui.wrap(g, CoreService.redact(e.message), Theme.mono(10.8f), cw - 120);
+            if (lines.isEmpty()) lines.add("");
+            for (String line : lines) {
+                if (y + lineH > 112 && y < h - RIGHT_MARGIN) Ui.text(g, line, x + 96, y, Theme.mono(10.8f), e.level >= 3 ? Theme.alpha(Theme.DANGER, 0.92f) : Theme.TEXT_SECONDARY);
+                y += lineH;
+            }
+            y += 6;
+        }
+        maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN - 10));
+        scrolls.put(Page.LOGS, clamp(sc, 0, maxPageScroll));
+    }
+
+    private static String cleanMarkdown(String s) {
+        return s.replace("**", "").replace("`", "").replaceAll("\\[([^\\]]+)]\\(([^)]+)\\)", "$1 — $2");
+    }
+
+    private void paintLegal(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintSubHeader(g, "Документы", "Пользовательское соглашение · для пользователей в Российской Федерации");
+        String raw;
+        try { raw = Files.readString(CoreService.resource("legal.md"), StandardCharsets.UTF_8); } catch (Exception e) { raw = "# Пользовательское соглашение\nТекст документа не найден."; }
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.LEGAL, 0);
+        Ui.fillRound(g, x, 112, cw, h - 112 - RIGHT_MARGIN, 24, Theme.SURFACE);
+        Ui.strokeRound(g, x, 112, cw, h - 112 - RIGHT_MARGIN, 24, Theme.OUTLINE_SOFT, 1f);
+        Graphics2D c = (Graphics2D) g.create();
+        c.clipRect(x + 1, 114, cw - 2, h - 114 - RIGHT_MARGIN - 2);
+        int y = 132 - sc; int textX = x + 24; int textW = cw - 48;
+        boolean first = true;
+        for (String rawLine : raw.split("\\R")) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.equals("---")) continue;
+            if (line.startsWith("> ")) continue;
+            if (line.startsWith("# ")) {
+                if (first) { first = false; }
+                List<String> lines = Ui.wrap(c, cleanMarkdown(line.substring(2)), Theme.extrabold(22), textW);
+                for (String l : lines) { if (y > 80 && y < h - 40) Ui.text(c, l, textX, y, Theme.extrabold(22), Theme.TEXT_PRIMARY); y += 30; }
+                y += 6; continue;
+            }
+            if (line.startsWith("## ")) {
+                y += 8;
+                Ui.fillRound(c, textX - 8, y, cw - 44, 36, 12, Theme.alpha(Theme.ACCENT, 0.11f));
+                Ui.text(c, cleanMarkdown(line.substring(3)), textX, y + 8, Theme.bold(14.5f), Theme.ACCENT_SECONDARY);
+                y += 46; continue;
+            }
+            Font font = Theme.regular(11.6f); boolean bullet = line.startsWith("- ");
+            if (bullet) line = line.substring(2);
+            List<String> lines = Ui.wrap(c, cleanMarkdown(line), font, textW - (bullet ? 18 : 0));
+            for (int i = 0; i < lines.size(); i++) {
+                if (y > 90 && y < h - 30) {
+                    if (bullet && i == 0) { c.setColor(Theme.ACCENT_SECONDARY); c.fill(new Ellipse2D.Float(textX + 2, y + 6, 4.5f, 4.5f)); }
+                    Ui.text(c, lines.get(i), textX + (bullet ? 18 : 0), y, font, Theme.TEXT_SECONDARY);
+                }
+                y += 18;
+            }
+            y += bullet ? 4 : 6;
+        }
+        c.dispose();
+        maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN - 18));
+        scrolls.put(Page.LEGAL, clamp(sc, 0, maxPageScroll));
+    }
+
+    private void paintAbout(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintSubHeader(g, "О приложении", "Artisha Connect для Windows · " + AppInfo.VERSION_NAME + " · Beta");
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.ABOUT, 0);
+        int y = 112 - sc;
+        Ui.fillRound(g, x, y, cw, 176, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 176, 26, Theme.OUTLINE_SOFT, 1f);
+        if (icon != null) Ui.drawImage(g, icon, x + 26, y + 26, 86, 86);
+        Ui.text(g, "Artisha Connect", x + 132, y + 34, Theme.extrabold(27), Theme.TEXT_PRIMARY);
+        Ui.text(g, "Версия " + AppInfo.VERSION_NAME + " · Windows x64 · Beta · десктопный клиент", x + 133, y + 76, Theme.regular(11.6f), Theme.TEXT_SECONDARY);
+        int px = x + 133 + Ui.pill(g, "Beta", x + 133, y + 116, Theme.semibold(9.4f), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.16f)) + 8;
+        px += Ui.pill(g, "GPL-3.0", px, y + 116, Theme.semibold(9.4f), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.17f)) + 8;
+        px += Ui.pill(g, "Rust JNI 0.3.0", px, y + 116, Theme.semibold(9.4f), Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH) + 8;
+        Ui.pill(g, "sing-box 1.14.10", px, y + 116, Theme.semibold(9.4f), Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH);
+        y += 194;
+        Ui.fillRound(g, x, y, cw, 290, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 290, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "СОСТАВ И ЛИЦЕНЗИИ", x + 2, y);
+        String[][] rows = {
+            {"VPN-ядро", "sing-box 1.14.10 (libbox, Go) — GPL-3.0"},
+            {"Логика", "artisha-core-rs 0.3.0 · Rust JNI — разбор подписок, сборка конфига"},
+            {"Интерфейс", "Java Swing · собственный дизайн Artisha Connect · шрифт Manrope (OFL)"},
+            {"Данные", "Хранятся локально: " + store.dataDir},
+            {"Обновления", "OTA · " + AppInfo.REPO + " · установщик EXE"},
+        };
+        int ry = y + 36;
+        for (String[] row : rows) {
+            Ui.text(g, row[0], x + 18, ry, Theme.semibold(10.5f), Theme.TEXT_TERTIARY);
+            Ui.text(g, Ui.elide(g, row[1], Theme.medium(11.2f), cw - 178), x + 160, ry, Theme.medium(11.2f), Theme.TEXT_SECONDARY);
+            g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, ry + 27, x + cw - 18, ry + 27);
+            ry += 40;
+        }
+        int noteY = ry + 4;
+        for (String l : Ui.wrap(g, "Artisha Connect — самостоятельный проект. Не является форком Hiddify или Throne; использует открытый sing-box и собственное ядро artisha-core. Полный текст лицензии и NOTICE — в папке приложения.", Theme.regular(9.7f), cw - 36)) {
+            Ui.text(g, l, x + 18, noteY, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+            noteY += 15;
+        }
+        y += 308;
+        Ui.fillRound(g, x, y, cw, 118, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 118, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ВОЗМОЖНОСТИ ПК-ВЕРСИИ", x + 2, y);
+        String features = "Системный прокси Windows · sing-box mixed HTTP/SOCKS5 · подписки и импорт файлов/share-ссылок · Rust-парсер sing-box/Xray JSON и WireGuard .conf · авто-выбор сервера · умная/глобальная маршрутизация, обход РФ и блокировка рекламы · пинг серверов · журнал · монитор ОЗУ · трей. В этой версии нет TUN-режима и kill switch — см. «Защита».";
+        List<String> fl = Ui.wrap(g, features, Theme.regular(11f), cw - 36);
+        int fy = y + 36;
+        for (String l : fl) { Ui.text(g, l, x + 18, fy, Theme.regular(11f), Theme.TEXT_SECONDARY); fy += 18; }
+        y += 136;
+        int bottom = y;
+        maxPageScroll = Math.max(0, bottom - (h - RIGHT_MARGIN));
+        scrolls.put(Page.ABOUT, clamp(sc, 0, maxPageScroll));
+    }
+
+    public void openImport() { if (host != null) host.openImport(); }
+    public void goTo(Page p) { setPage(p); }
+    public void renderTo(Graphics g) { paintComponent(g); }
+}

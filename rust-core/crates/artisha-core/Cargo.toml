@@ -1,0 +1,17 @@
+[package]
+name = "artisha-core"
+description = "Rust rewrite of the ArtishaVPN pure core: subscription parsing, sing-box config generation, formatters."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib is the future JNI/UniFFI bridge; rlib keeps host/unit/integration tests simple.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1.0"
+sha2 = "0.10"
+jni = "0.21"
