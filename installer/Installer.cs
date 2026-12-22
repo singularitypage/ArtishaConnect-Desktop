@@ -20,17 +20,15 @@ namespace ArtishaInstall {
         const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ArtishaConnectDesktop";
 
         static int Main(string[] args) {
-            bool quiet = false, noLaunch = false, desktop = true, startMenu = true, elevated = false;
+            bool quiet = false, noLaunch = false, desktop = true, startMenu = true;
             string target = null;
-            bool explicitTarget = false;
             foreach (string a in args) {
                 string low = a.ToLowerInvariant();
                 if (low == "/quiet" || low == "/s" || low == "/silent") quiet = true;
                 else if (low == "/nolaunch") noLaunch = true;
                 else if (low == "/nodesktop") desktop = false;
                 else if (low == "/nostartmenu") startMenu = false;
-                else if (low == "/elevated") elevated = true;
-                else if (low.StartsWith("/dir=")) { target = a.Substring(5).Trim('"'); explicitTarget = true; }
+                else if (low.StartsWith("/dir=")) { target = a.Substring(5).Trim('"'); }
             }
             string version = InstallerInfo.Version;
             string existing = ExistingInstallLocation();
@@ -45,7 +43,6 @@ namespace ArtishaInstall {
                     target = form.SelectedPath;
                     desktop = form.DesktopShortcut;
                     startMenu = form.StartMenuShortcut;
-                    explicitTarget = true;
                 }
             }
 

@@ -79,6 +79,7 @@ public final class SelfTest {
             check(tunConfig.contains("\"type\": \"tun\"") && tunConfig.contains("\"process_name\""), "TUN config keeps Rust TUN inbound and process rules");
             check(tunConfig.contains("\"mtu\": 1400"), "TUN config uses Windows-safe UDP MTU 1400");
             check(tunConfig.contains("\"stack\": \"system\""), "Windows TUN uses native system stack for stable UDP/WebRTC");
+            check(tunConfig.contains("\"strategy\": \"ipv4_only\"") && tunConfig.contains("\"::/0\""), "Windows TUN rejects broken IPv6 path and resolves IPv4-only");
             Path tunFile = tmp.resolve("engine-tun.json"); Files.writeString(tunFile, tunConfig, StandardCharsets.UTF_8);
             Process tunCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", tunFile.toString()).redirectErrorStream(true).start();
             String tunOut = new String(tunCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

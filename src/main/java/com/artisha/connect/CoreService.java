@@ -172,7 +172,34 @@ public final class CoreService {
         }
         ensureUdpPacketEncoding(config);
         applyProcessRules(config, settings);
+        restrictTunToIpv4(config);
         return Json.pretty(config);
+    }
+
+    /**
+     * Windows system TUN stack has a broken IPv6 path in sing-box 1.14: DNS via the tunnel returns
+     * AAAA records, but TLS/TCP over the TUN's IPv6 address stalls, leaving browsers with text-only
+     * pages (CSS from CDN domains fail) and Telegram without videos. IPv4 through TUN works. Make
+     * DNS return A records only and actively reject IPv6 traffic after DNS hijacking, so Happy
+     * Eyeballs falls back to the working IPv4 path immediately instead of leaking IPv6 outside TUN.
+     */
+    private static void restrictTunToIpv4(Map<String, Object> config) {
+        Map<String, Object> dns = Json.object(config.get("dns"));
+        dns.put("strategy", "ipv4_only");
+        config.put("dns", dns);
+        Map<String, Object> route = Json.object(config.get("route"));
+        List<Object> rules = new ArrayList<>(Json.array(route.get("rules")));
+        int insertAt = 0;
+        for (int i = 0; i < rules.size(); i++) {
+            Map<String, Object> rule = Json.object(rules.get(i));
+            if ("hijack-dns".equalsIgnoreCase(Json.str(rule.get("action")))) { insertAt = i + 1; break; }
+        }
+        Map<String, Object> rejectIpv6 = new LinkedHashMap<>();
+        rejectIpv6.put("action", "reject");
+        rejectIpv6.put("ip_cidr", List.of("::/0"));
+        rules.add(insertAt, rejectIpv6);
+        route.put("rules", rules);
+        config.put("route", route);
     }
 
     /**
