@@ -65,6 +65,58 @@ public final class Screenshots {
         ImageIO.write(image, "png", file.toFile());
     }
 
+    /**
+     * Regression test for the scroll rebound: maxPageScroll used to be computed from a coordinate
+     * already shifted by -scroll, so every downward wheel step decreased the allowed maximum and
+     * snapped the page back up. Render each scrollable page, wheel to the bottom and assert the
+     * offset never decreases and the maximum stays constant.
+     */
+    public static int scrollSelfCheck(Path dataDir) throws Exception {
+        System.setProperty("java.awt.headless", "true");
+        Path temp = dataDir.resolve("scroll-check-data");
+        Files.createDirectories(temp);
+        Store store = new Store(temp);
+        store.data = demoData();
+        store.data.settings.processRules.put("roblox.exe", "direct");
+        store.data.settings.processRules.put("chrome.exe", "proxy");
+        for (int i = 0; i < 80; i++) store.addLog(1, "Scroll regression test log line " + i);
+        Engine engine = new Engine(store);
+        RootView view = new RootView(store, engine, false);
+        // A deliberately short viewport makes every page (Locations, Protection, Processes, More,
+        // Logs, Legal, About) scrollable so the regression check covers all scroll formulas.
+        view.setSize(1240, 560);
+        view.setMemorySnapshot(new MemoryMonitor.Snapshot(184L * 1024 * 1024, 16L * 1024 * 1024 * 1024, 9_800L * 1024 * 1024, 6_200L * 1024 * 1024));
+        view.setProcessesForDemo(java.util.Arrays.asList("chrome.exe", "discord.exe", "explorer.exe", "roblox.exe", "steam.exe", "telegram.exe"));
+        int checked = 0;
+        RootView.Page[] pages = {RootView.Page.LOCATIONS, RootView.Page.PROTECTION, RootView.Page.PROCESSES, RootView.Page.MORE, RootView.Page.LOGS, RootView.Page.LEGAL, RootView.Page.ABOUT};
+        for (RootView.Page page : pages) {
+            view.setPage(page);
+            BufferedImage image = new BufferedImage(1240, 560, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = image.createGraphics();
+            try { view.paint(g); } finally { g.dispose(); }
+            int initialMax = view.maxScrollForTest();
+            System.out.println("SCROLL_CHECK " + page + " max=" + initialMax);
+            if (initialMax <= 0) continue;
+            int previous = -1;
+            for (int step = 0; step < 20; step++) {
+                view.wheelForTest(700, 300, 1);
+                g = image.createGraphics();
+                try { view.paint(g); } finally { g.dispose(); }
+                int current = view.scrollForTest(page);
+                if (current < previous) throw new AssertionError("Scroll rebounded on " + page + ": " + previous + " -> " + current);
+                if (view.maxScrollForTest() < initialMax) throw new AssertionError("Scroll maximum shrank on " + page + ": " + initialMax + " -> " + view.maxScrollForTest());
+                previous = current;
+            }
+            if (previous <= 0) throw new AssertionError("Page did not scroll: " + page);
+            view.wheelForTest(700, 300, -1);
+            g = image.createGraphics();
+            try { view.paint(g); } finally { g.dispose(); }
+            if (view.scrollForTest(page) >= previous) throw new AssertionError("Scroll up did not work on " + page);
+            checked++;
+        }
+        return checked;
+    }
+
     public static Models.AppData demoData() {
         Models.AppData d = new Models.AppData();
         Models.Settings s = new Models.Settings();

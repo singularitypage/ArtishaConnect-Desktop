@@ -123,6 +123,8 @@ public final class SelfTest {
             Path shots = tmp.resolve("shots");
             Screenshots.render(shots);
             check(Files.isRegularFile(shots.resolve("01-home-connected.png")) && Files.size(shots.resolve("01-home-connected.png")) > 20_000, "All desktop pages render offscreen");
+            int scrollPages = Screenshots.scrollSelfCheck(shots);
+            check(scrollPages >= 4, "Scroll is monotonic and maximum stays constant on " + scrollPages + " pages");
             System.out.println("SELF_TEST_OK passed=" + passed);
             return 0;
         } catch (Throwable t) {

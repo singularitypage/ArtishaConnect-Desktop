@@ -82,7 +82,7 @@ namespace ArtishaInstall {
 "@
     $installerTarget = Join-Path $InstallerDir "ArtishaConnect-Setup-$ver.exe"
     $iconPath = Join-Path $Resources 'app.ico'
-    & $csc '/nologo' '/target:winexe' '/platform:anycpu' '/optimize+' "/win32icon:$iconPath" "/out:$installerTarget" '/reference:System.Windows.Forms.dll' '/reference:System.IO.Compression.dll' '/reference:System.IO.Compression.FileSystem.dll' "/resource:$payload,payload.zip" $infoFile (Join-Path $ProjectRoot 'installer\Installer.cs') | Out-Host
+    & $csc '/nologo' '/target:winexe' '/platform:anycpu' '/optimize+' "/win32icon:$iconPath" "/out:$installerTarget" '/reference:System.Windows.Forms.dll' '/reference:System.Drawing.dll' '/reference:System.IO.Compression.dll' '/reference:System.IO.Compression.FileSystem.dll' "/resource:$payload,payload.zip" $infoFile (Join-Path $ProjectRoot 'installer\Installer.cs') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'csc installer build failed' }
     Write-Host "INSTALLER: $installerTarget ($((Get-Item $installerTarget).Length) bytes)"
 }

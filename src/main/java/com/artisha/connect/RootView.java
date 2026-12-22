@@ -120,16 +120,7 @@ public final class RootView extends JPanel {
                     if (h.bounds.contains(e.getPoint())) { try { h.action.run(); } catch (Exception ex) { toast("Ошибка: " + ex.getMessage(), true); } repaint(); return; }
                 }
             }
-            @Override public void mouseWheelMoved(MouseWheelEvent e) {
-                int delta = e.getWheelRotation() * 48;
-                if (page == Page.HOME && e.getX() > MAIN_X && e.getY() > 510) {
-                    homeServerScroll = clamp(homeServerScroll + (e.getWheelRotation() > 0 ? 1 : -1), 0, homeServerMax);
-                } else {
-                    int current = scrolls.getOrDefault(page, 0);
-                    scrolls.put(page, clamp(current + delta, 0, maxPageScroll));
-                }
-                repaint();
-            }
+            @Override public void mouseWheelMoved(MouseWheelEvent e) { onWheel(e.getX(), e.getY(), e.getWheelRotation()); }
         };
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
@@ -142,6 +133,22 @@ public final class RootView extends JPanel {
             timer.start();
         }
     }
+
+    private void onWheel(int x, int y, int rotation) {
+        if (rotation == 0) return;
+        int delta = rotation * 48;
+        if (page == Page.HOME && x > MAIN_X && y > 510) {
+            homeServerScroll = clamp(homeServerScroll + (rotation > 0 ? 1 : -1), 0, homeServerMax);
+        } else {
+            int current = scrolls.getOrDefault(page, 0);
+            scrolls.put(page, clamp(current + delta, 0, maxPageScroll));
+        }
+        repaint();
+    }
+
+    int scrollForTest(Page p) { return scrolls.getOrDefault(p, 0); }
+    int maxScrollForTest() { return maxPageScroll; }
+    void wheelForTest(int x, int y, int rotation) { onWheel(x, y, rotation); }
 
     public void setHost(JFrameHost host) { this.host = host; }
     public void setUpdater(Updater updater) {
@@ -743,7 +750,9 @@ public final class RootView extends JPanel {
             y += rowH + gap;
         }
         int contentBottom = y + 12;
-        maxPageScroll = Math.max(0, contentBottom - (h - RIGHT_MARGIN));
+        // contentBottom is already shifted by -sc; add it back so the maximum is an absolute
+        // content height and does not shrink while scrolling (which caused an up/down rebound).
+        maxPageScroll = Math.max(0, (contentBottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.LOCATIONS, clamp(sc, 0, maxPageScroll));
     }
 
@@ -867,7 +876,7 @@ public final class RootView extends JPanel {
         paintLinkRow(g, x + 10, py + 10, cw - 20, 52, "apps", "Правила процессов", "Выбрать активные приложения или добавить exe вручную · напрямую / по маршруту", "Настроить", () -> setPage(Page.PROCESSES));
 
         int bottom = py + 72 + 20;
-        maxPageScroll = Math.max(0, bottom - (h - RIGHT_MARGIN));
+        maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
         int clamped = clamp(sc, 0, maxPageScroll);
         if (clamped != sc) scrolls.put(Page.PROTECTION, clamped);
     }
@@ -1066,7 +1075,7 @@ public final class RootView extends JPanel {
         Ui.text(g, "Подсказка: при активном подключении конфигурация пересобирается автоматически — настройка вступает в силу сразу.", x + 4, y, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
         Ui.text(g, "В системном прокси-режиме приложения, игнорирующие прокси, идут напрямую вне зависимости от правил.", x + 4, y + 16, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
         y += 48;
-        maxPageScroll = Math.max(0, y - (h - RIGHT_MARGIN));
+        maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.PROCESSES, clamp(sc, 0, maxPageScroll));
     }
 
@@ -1115,7 +1124,7 @@ public final class RootView extends JPanel {
         int bottom = paintUpdateCard(g, x, uy, cw);
         Ui.text(g, "Artisha Connect для Windows · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 22.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
         bottom += 24;
-        maxPageScroll = Math.max(0, bottom - (h - RIGHT_MARGIN));
+        maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.MORE, clamp(sc, 0, maxPageScroll));
     }
 
@@ -1403,7 +1412,7 @@ public final class RootView extends JPanel {
         for (String l : fl) { Ui.text(g, l, x + 18, fy, Theme.regular(11f), Theme.TEXT_SECONDARY); fy += 18; }
         y += 136;
         int bottom = y;
-        maxPageScroll = Math.max(0, bottom - (h - RIGHT_MARGIN));
+        maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.ABOUT, clamp(sc, 0, maxPageScroll));
     }
 
