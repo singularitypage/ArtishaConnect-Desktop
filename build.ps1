@@ -44,27 +44,46 @@ if ($Package) {
     $Image = Join-Path $Dist 'Artisha Connect'
     if (Test-Path $Image) { Remove-Item -LiteralPath $Image -Recurse -Force }
     $ico = Join-Path $Resources 'app.ico'
-    $args = @('--type','app-image','--name','Artisha Connect','--input',$AppDir,'--main-jar','ArtishaConnect.jar','--main-class','com.artisha.connect.Main','--app-version','1.0.0','--vendor','Artisha','--dest',$Dist,'--java-options','-Dfile.encoding=UTF-8','--java-options','-Xmx512m')
+    $packageInfo = Get-Content (Join-Path $Src 'com\artisha\connect\AppInfo.java') -Raw
+    $packageVer = ([regex]::Match($packageInfo, 'VERSION_NAME\s*=\s*"([^"]+)"').Groups[1].Value -split '-')[0]
+    $args = @('--type','app-image','--name','Artisha Connect','--input',$AppDir,'--main-jar','ArtishaConnect.jar','--main-class','com.artisha.connect.Main','--app-version',$packageVer,'--vendor','Artisha','--dest',$Dist,'--java-options','-Dfile.encoding=UTF-8','--java-options','-Xmx512m')
     if (Test-Path $ico) { $args += @('--icon', $ico) }
     & $Jpackage @args
     if ($LASTEXITCODE -ne 0) { throw 'jpackage failed' }
+    foreach ($doc in 'README.md','CHANGELOG.md','LICENSE','NOTICE.md') {
+        $docPath = Join-Path $ProjectRoot $doc
+        if (Test-Path $docPath) { Copy-Item -LiteralPath $docPath -Destination $Image -Force }
+    }
     Write-Host "PACKAGED: $Image"
 }
 if ($Installer) {
     $appInfo = Get-Content (Join-Path $Src 'com\artisha\connect\AppInfo.java') -Raw
     $ver = [regex]::Match($appInfo, 'VERSION_NAME\s*=\s*"([^"]+)"').Groups[1].Value
-    $numericVersion = ($ver -split '-')[0]
-    if (-not (Get-Command candle.exe -ErrorAction SilentlyContinue) -or -not (Get-Command light.exe -ErrorAction SilentlyContinue)) {
-        throw 'Для EXE-установщика нужен WiX Toolset 3.x (candle.exe и light.exe) в PATH.'
-    }
+    $Image = Join-Path $ProjectRoot 'dist\Artisha Connect'
+    if (-not (Test-Path (Join-Path $Image 'Artisha Connect.exe'))) { throw 'Сначала выполните сборку с -Package (нужен dist\Artisha Connect).' }
+    $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+    if (-not (Test-Path $csc)) { throw 'Не найден .NET Framework 4 csc.exe для сборки установщика.' }
     $InstallerDir = Join-Path $ProjectRoot 'dist\installer'
     if (Test-Path $InstallerDir) { Remove-Item -LiteralPath $InstallerDir -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $InstallerDir | Out-Null
-    & $Jpackage @('--type','exe','--name','Artisha Connect','--input',$AppDir,'--main-jar','ArtishaConnect.jar','--main-class','com.artisha.connect.Main','--app-version',$numericVersion,'--vendor','Artisha','--dest',$InstallerDir,'--icon',(Join-Path $Resources 'app.ico'),'--java-options','-Dfile.encoding=UTF-8','--java-options','-Xmx512m','--win-per-user-install','--win-shortcut','--win-menu','--win-menu-group','Artisha Connect','--win-upgrade-uuid','8f0f5b8a-2d8f-4d2e-9c3c-1a7e6c4b9d21') | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'jpackage exe installer failed' }
-    $builtInstaller = Join-Path $InstallerDir "Artisha Connect-$numericVersion.exe"
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $payload = Join-Path $Build 'installer-payload.zip'
+    if (Test-Path $payload) { Remove-Item -LiteralPath $payload -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($Image, $payload, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+    $bit = Join-Path $Build 'installer-build'
+    New-Item -ItemType Directory -Force -Path $bit | Out-Null
+    $infoFile = Join-Path $bit 'InstallerInfo.cs'
+    Set-Content -Path $infoFile -Encoding UTF8 -Value @"
+namespace ArtishaInstall {
+    static class InstallerInfo {
+        public const string Version = "$ver";
+    }
+}
+"@
     $installerTarget = Join-Path $InstallerDir "ArtishaConnect-Setup-$ver.exe"
-    if ($builtInstaller -ne $installerTarget) { Move-Item -LiteralPath $builtInstaller -Destination $installerTarget -Force }
-    Write-Host "INSTALLER: $installerTarget"
+    $iconPath = Join-Path $Resources 'app.ico'
+    & $csc '/nologo' '/target:winexe' '/platform:anycpu' '/optimize+' "/win32icon:$iconPath" "/out:$installerTarget" '/reference:System.Windows.Forms.dll' '/reference:System.IO.Compression.dll' '/reference:System.IO.Compression.FileSystem.dll' "/resource:$payload,payload.zip" $infoFile (Join-Path $ProjectRoot 'installer\Installer.cs') | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw 'csc installer build failed' }
+    Write-Host "INSTALLER: $installerTarget ($((Get-Item $installerTarget).Length) bytes)"
 }
 Write-Host 'BUILD_OK'

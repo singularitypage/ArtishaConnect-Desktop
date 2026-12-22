@@ -166,6 +166,8 @@ public final class Models {
         public boolean autoSelectServer = false;
         public boolean killSwitch = false;
         public boolean showMemoryUsage = false;
+        public String connectionMode = "PROXY"; // PROXY (system proxy) or TUN (full VPN adapter)
+        public Map<String, String> processRules = new LinkedHashMap<>(); // exe name (lowercase) -> direct | proxy
         public String themeMode = "DARK";
 
         public Map<String, Object> toPersistJson() {
@@ -174,6 +176,8 @@ public final class Models {
             m.put("routingMode", routingMode); m.put("bypassRu", bypassRu); m.put("blockAds", blockAds);
             m.put("autoConnect", autoConnect); m.put("autoSelectServer", autoSelectServer);
             m.put("killSwitch", killSwitch); m.put("showMemoryUsage", showMemoryUsage); m.put("themeMode", themeMode);
+            m.put("connectionMode", connectionMode);
+            m.put("processRules", new LinkedHashMap<String, Object>(processRules));
             return m;
         }
 
@@ -188,6 +192,13 @@ public final class Models {
             s.autoSelectServer = Json.bool(m.get("autoSelectServer"));
             s.killSwitch = Json.bool(m.get("killSwitch"));
             s.showMemoryUsage = Json.bool(m.get("showMemoryUsage"));
+            String cm = Json.str(m.get("connectionMode"));
+            s.connectionMode = "TUN".equalsIgnoreCase(cm) ? "TUN" : "PROXY";
+            Map<String, Object> rules = Json.object(m.get("processRules"));
+            for (Map.Entry<String, Object> e : rules.entrySet()) {
+                String action = Json.str(e.getValue());
+                if ("direct".equals(action) || "proxy".equals(action)) s.processRules.put(e.getKey().toLowerCase(java.util.Locale.US), action);
+            }
             String tm = Json.str(m.get("themeMode")); if (!tm.isEmpty()) s.themeMode = tm;
             return s;
         }

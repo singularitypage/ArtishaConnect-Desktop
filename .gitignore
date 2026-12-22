@@ -1,6 +1,7 @@
 build/
 dist/
 resources/bin/sing-box.exe
+resources/bin/wintun.dll
 resources/native/*.dll
 *.log
 tools/EngineSmoke.class

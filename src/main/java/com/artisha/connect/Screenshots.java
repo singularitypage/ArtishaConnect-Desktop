@@ -39,6 +39,11 @@ public final class Screenshots {
         view.setPage(RootView.Page.LOCATIONS); render(view, outDir.resolve("03-locations.png"));
         view.setPage(RootView.Page.PROTECTION); render(view, outDir.resolve("04-protection.png"));
         view.setPage(RootView.Page.MORE); render(view, outDir.resolve("05-more.png"));
+        store.data.settings.processRules.put("roblox.exe", "direct");
+        store.data.settings.processRules.put("chrome.exe", "proxy");
+        view.setProcessesForDemo(java.util.Arrays.asList("chrome.exe", "discord.exe", "explorer.exe", "roblox.exe", "steam.exe", "telegram.exe"));
+        view.setPage(RootView.Page.PROCESSES); render(view, outDir.resolve("10-processes.png"));
+        store.data.settings.processRules.clear();
         view.setPage(RootView.Page.MORE);
         // logs have useful content in a real session; seed a few demo lines for the screenshot
         store.addLog(1, "Соединение: " + store.data.selectedProfile().name + " · vless · artishavpn.hopto.org:9443");

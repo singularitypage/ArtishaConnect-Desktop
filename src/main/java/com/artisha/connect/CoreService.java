@@ -128,7 +128,59 @@ public final class CoreService {
         log.put("level", "info");
         log.put("timestamp", true);
         config.put("log", log);
+        applyProcessRules(config, settings);
         return Json.pretty(config);
+    }
+
+    /** Builds a full TUN (VPN adapter) config using the Rust ConfigBuilder output unchanged. */
+    public static String buildTunConfig(Models.Profile selected, List<Models.Profile> all, Models.Settings settings, int clashPort) {
+        if (!init()) throw new IllegalStateException("Rust-ядро недоступно: " + loadError);
+        List<Object> profiles = new ArrayList<>();
+        Set<String> ids = new LinkedHashSet<>();
+        for (Models.Profile p : all) if (ids.add(p.id)) profiles.add(p.toRustJson());
+        if (ids.add(selected.id)) profiles.add(selected.toRustJson());
+        Map<String, Object> s = new LinkedHashMap<>();
+        s.put("routingMode", "GLOBAL".equals(settings.routingMode) ? "GLOBAL" : "SMART");
+        s.put("bypassRu", settings.bypassRu);
+        s.put("blockAds", settings.blockAds);
+        s.put("autoSelectServer", settings.autoSelectServer);
+        String responseText = RustCore.nativeBuildConfig(selected.id, Json.compact(profiles), Json.compact(s), rulesDir().toAbsolutePath().toString());
+        Map<String, Object> response = Json.object(Json.parse(responseText));
+        if (!Json.bool(response.get("ok"))) throw new IllegalStateException(Json.str(response.get("error")));
+        Map<String, Object> config = Json.object(Json.parse(Json.str(response.get("config"))));
+        Map<String, Object> api = new LinkedHashMap<>();
+        api.put("external_controller", "127.0.0.1:" + clashPort);
+        api.put("secret", "artisha-desktop");
+        Map<String, Object> experimental = new LinkedHashMap<>();
+        experimental.put("clash_api", api);
+        config.put("experimental", experimental);
+        Map<String, Object> log = Json.object(config.get("log"));
+        log.put("level", "info"); log.put("timestamp", true); config.put("log", log);
+        applyProcessRules(config, settings);
+        return Json.pretty(config);
+    }
+
+    /** Per-process rules are inserted before generic sniff/DNS/geo rules so they take priority. */
+    private static void applyProcessRules(Map<String, Object> config, Models.Settings settings) {
+        if (settings.processRules == null || settings.processRules.isEmpty()) return;
+        Map<String, Object> route = Json.object(config.get("route"));
+        List<Object> oldRules = new ArrayList<>(Json.array(route.get("rules")));
+        List<Object> newRules = new ArrayList<>();
+        for (Map.Entry<String, String> e : settings.processRules.entrySet()) {
+            String name = e.getKey() == null ? "" : e.getKey().trim();
+            String action = e.getValue();
+            if (name.isEmpty() || (!"direct".equals(action) && !"proxy".equals(action))) continue;
+            List<Object> names = new ArrayList<>();
+            names.add(name);
+            Map<String, Object> rule = new LinkedHashMap<>();
+            rule.put("process_name", names);
+            rule.put("action", "route");
+            rule.put("outbound", "direct".equals(action) ? "direct" : "proxy");
+            newRules.add(rule);
+        }
+        newRules.addAll(oldRules);
+        route.put("rules", newRules);
+        config.put("route", route);
     }
 
     public static Models.RemoteMeta parseRemoteMetadata(String userinfo, String updateInterval) {

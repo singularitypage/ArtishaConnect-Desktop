@@ -65,6 +65,23 @@ public final class SelfTest {
             settings.autoSelectServer = true;
             String autoCfg = CoreService.buildEngineConfig(profiles.get(0), profiles, settings, 2080, 19099);
             check(autoCfg.contains("\"default\": \"auto\"") && autoCfg.contains("\"interval\": \"3m\""), "Rust auto-select config (default=auto, interval=3m)");
+            settings.autoSelectServer = false;
+            settings.processRules.put("roblox.exe", "direct");
+            settings.processRules.put("chrome.exe", "proxy");
+            String ruledConfig = CoreService.buildEngineConfig(profiles.get(0), profiles, settings, 2080, 19099);
+            check(ruledConfig.contains("\"process_name\"") && ruledConfig.indexOf("roblox.exe") < ruledConfig.indexOf("\"action\": \"sniff\""), "Per-process rules are injected before generic route rules");
+            Path ruledFile = tmp.resolve("engine-rules.json"); Files.writeString(ruledFile, ruledConfig, StandardCharsets.UTF_8);
+            Process ruledCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", ruledFile.toString()).redirectErrorStream(true).start();
+            String ruledOut = new String(ruledCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            check(ruledCheck.waitFor() == 0, "sing-box accepts process_name routing rules" + (ruledOut.isEmpty() ? "" : ": " + ruledOut));
+            String tunConfig = CoreService.buildTunConfig(profiles.get(0), profiles, settings, 19099);
+            check(tunConfig.contains("\"type\": \"tun\"") && tunConfig.contains("\"process_name\""), "TUN config keeps Rust TUN inbound and process rules");
+            Path tunFile = tmp.resolve("engine-tun.json"); Files.writeString(tunFile, tunConfig, StandardCharsets.UTF_8);
+            Process tunCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", tunFile.toString()).redirectErrorStream(true).start();
+            String tunOut = new String(tunCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            check(tunCheck.waitFor() == 0, "sing-box accepts TUN (Wintun) config" + (tunOut.isEmpty() ? "" : ": " + tunOut));
+            check(Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll")), "Wintun driver bundled beside sing-box.exe");
+            settings.processRules.clear();
 
             // Import + persistence roundtrip
             Models.Subscription sub = ImportService.importInput(link, "SelfTest");

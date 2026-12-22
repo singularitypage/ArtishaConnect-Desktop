@@ -49,7 +49,7 @@ import java.util.concurrent.TimeUnit;
 
 /** The entire Artisha Connect desktop window is a custom-painted, responsive-retina-safe panel. */
 public final class RootView extends JPanel {
-    public enum Page { HOME, LOCATIONS, PROTECTION, MORE, LOGS, LEGAL, ABOUT }
+    public enum Page { HOME, LOCATIONS, PROTECTION, PROCESSES, MORE, LOGS, LEGAL, ABOUT }
 
     private static final int SIDEBAR_W = 236;
     private static final int MAIN_X = 264;
@@ -81,6 +81,9 @@ public final class RootView extends JPanel {
     private JFrameHost host; // optional callback bridge for dialog / exit / tray
     private Updater updater;
     private Updater.Phase lastUpdatePhase = Updater.Phase.IDLE;
+    private final List<String> activeProcesses = new ArrayList<>();
+    private volatile boolean processesScanning = false;
+    private volatile long processesRefreshedAt = 0L;
     private final List<flake> flakes = new ArrayList<>();
 
     public interface JFrameHost {
@@ -157,11 +160,14 @@ public final class RootView extends JPanel {
         if (p == Page.LOGS || p == Page.LEGAL || p == Page.ABOUT) {
             if (this.page != Page.LOGS && this.page != Page.LEGAL && this.page != Page.ABOUT) previousPage = this.page;
         } else previousPage = p;
-        this.page = p; scrolls.put(p, 0); repaint();
+        this.page = p; scrolls.put(p, 0);
+        if (live && p == Page.PROCESSES && !processesScanning && (activeProcesses.isEmpty() || System.currentTimeMillis() - processesRefreshedAt > 15000)) refreshProcesses();
+        repaint();
     }
     public Page page() { return page; }
     public void setMemorySnapshot(MemoryMonitor.Snapshot s) { this.memory = s; }
     public void setLatencyForDemo(String id, int ms) { latency.put(id, ms); }
+    public void setProcessesForDemo(List<String> names) { synchronized (activeProcesses) { activeProcesses.clear(); activeProcesses.addAll(names); } processesRefreshedAt = System.currentTimeMillis(); }
     public void toast(String text, boolean error) { this.toast = text; this.toastError = error; this.toastUntil = System.currentTimeMillis() + 4500; repaint(); }
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
@@ -195,6 +201,7 @@ public final class RootView extends JPanel {
                 case HOME: paintHome(content); break;
                 case LOCATIONS: paintLocations(content); break;
                 case PROTECTION: paintProtection(content); break;
+                case PROCESSES: paintProcesses(content); break;
                 case MORE: paintMore(content); break;
                 case LOGS: paintLogs(content); break;
                 case LEGAL: paintLegal(content); break;
@@ -235,9 +242,9 @@ public final class RootView extends JPanel {
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 94, SIDEBAR_W - 22, 94);
         Ui.text(g, "НАВИГАЦИЯ", 26, 111, Theme.semibold(9), Theme.TEXT_TERTIARY);
 
-        String[] labels = {"Главная", "Локации", "Защита", "Ещё"};
-        String[] icons = {"home", "globe", "shield", "more"};
-        Page[] pages = {Page.HOME, Page.LOCATIONS, Page.PROTECTION, Page.MORE};
+        String[] labels = {"Главная", "Локации", "Защита", "Процессы", "Ещё"};
+        String[] icons = {"home", "globe", "shield", "apps", "more"};
+        Page[] pages = {Page.HOME, Page.LOCATIONS, Page.PROTECTION, Page.PROCESSES, Page.MORE};
         int y = 134;
         for (int i = 0; i < labels.length; i++) {
             boolean active = page == pages[i] || (pages[i] == Page.MORE && (page == Page.LOGS || page == Page.LEGAL || page == Page.ABOUT));
@@ -250,8 +257,8 @@ public final class RootView extends JPanel {
             addHotspot(16, y, 204, 46, () -> setPage(target));
             y += 54;
         }
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 370, SIDEBAR_W - 22, 370);
-        Ui.text(g, "СОСТОЯНИЕ", 26, 387, Theme.semibold(9), Theme.TEXT_TERTIARY);
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 422, SIDEBAR_W - 22, 422);
+        Ui.text(g, "СОСТОЯНИЕ", 26, 439, Theme.semibold(9), Theme.TEXT_TERTIARY);
 
         Engine.Phase ph = engine.phase();
         String stTitle, stSub; Color stColor;
@@ -260,23 +267,23 @@ public final class RootView extends JPanel {
         else if (ph == Engine.Phase.CONNECTING) { stTitle = "Подключение…"; stSub = selected == null ? "" : selected.name; stColor = Theme.WARNING; }
         else if (ph == Engine.Phase.ERROR) { stTitle = "Ошибка"; stSub = engine.error() == null ? "Проверьте журнал" : engine.error(); stColor = Theme.DANGER; }
         else { stTitle = "Отключено"; stSub = selected == null ? "Профиль не выбран" : selected.name; stColor = Theme.TEXT_TERTIARY; }
-        Ui.fillRound(g, 16, 408, 204, 88, 18, Theme.SURFACE);
-        Ui.strokeRound(g, 16, 408, 204, 88, 18, Theme.OUTLINE_SOFT, 1f);
-        g.setColor(stColor); g.fill(new Ellipse2D.Float(30, 426, 8, 8));
-        Ui.text(g, stTitle, 46, 417, Theme.bold(13), Theme.TEXT_PRIMARY);
-        Ui.text(g, Ui.elide(g, stSub, Theme.regular(10.5f), 170), 30, 444, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
-        Ui.text(g, ph == Engine.Phase.CONNECTED ? "SYSTEM PROXY · 127.0.0.1:2080" : "ЛОКАЛЬНЫЙ ПРОКСИ 127.0.0.1:2080", 30, 468, Theme.semibold(8.2f), Theme.TEXT_TERTIARY);
-        addHotspot(16, 408, 204, 88, () -> setPage(ph == Engine.Phase.ERROR ? Page.LOGS : Page.HOME));
+        Ui.fillRound(g, 16, 460, 204, 88, 18, Theme.SURFACE);
+        Ui.strokeRound(g, 16, 460, 204, 88, 18, Theme.OUTLINE_SOFT, 1f);
+        g.setColor(stColor); g.fill(new Ellipse2D.Float(30, 478, 8, 8));
+        Ui.text(g, stTitle, 46, 469, Theme.bold(13), Theme.TEXT_PRIMARY);
+        Ui.text(g, Ui.elide(g, stSub, Theme.regular(10.5f), 170), 30, 496, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+        Ui.text(g, ph == Engine.Phase.CONNECTED ? (engine.activeMode().equals("TUN") ? "TUN (VPN) · WINTUN" : "SYSTEM PROXY · 127.0.0.1:2080") : "РЕЖИМ: " + ("TUN".equals(store.data.settings.connectionMode) ? "TUN (WINTUN)" : "СИСТЕМНЫЙ ПРОКСИ"), 30, 520, Theme.semibold(8.2f), Theme.TEXT_TERTIARY);
+        addHotspot(16, 460, 204, 88, () -> setPage(ph == Engine.Phase.ERROR ? Page.LOGS : Page.HOME));
 
-        Ui.text(g, "ДВИЖОК", 26, 521, Theme.semibold(9), Theme.TEXT_TERTIARY);
-        Ui.fillRound(g, 16, 542, 204, 100, 18, Theme.SURFACE);
-        Ui.strokeRound(g, 16, 542, 204, 100, 18, Theme.OUTLINE_SOFT, 1f);
-        g.setColor(CoreService.init() ? Theme.CONNECTED : Theme.DANGER); g.fill(new Ellipse2D.Float(30, 560, 6, 6));
-        Ui.text(g, "Rust core 0.3.0", 43, 552, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
-        Ui.text(g, "JNI · artisha-core-rs", 30, 576, Theme.regular(10), Theme.TEXT_TERTIARY);
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(30, 599, 204, 599);
-        Ui.text(g, "sing-box 1.14.10 · libbox", 30, 611, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
-        Ui.text(g, "Windows x64 · Java 17", 30, 627, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "ДВИЖОК", 26, 573, Theme.semibold(9), Theme.TEXT_TERTIARY);
+        Ui.fillRound(g, 16, 594, 204, 100, 18, Theme.SURFACE);
+        Ui.strokeRound(g, 16, 594, 204, 100, 18, Theme.OUTLINE_SOFT, 1f);
+        g.setColor(CoreService.init() ? Theme.CONNECTED : Theme.DANGER); g.fill(new Ellipse2D.Float(30, 612, 6, 6));
+        Ui.text(g, "Rust core 0.3.0", 43, 604, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
+        Ui.text(g, "JNI · artisha-core-rs", 30, 628, Theme.regular(10), Theme.TEXT_TERTIARY);
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(30, 651, 204, 651);
+        Ui.text(g, "sing-box 1.14.10 · Wintun", 30, 663, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "Windows x64 · Java 17 · Beta", 30, 679, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
 
         int bottom = h - 76;
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, bottom - 16, SIDEBAR_W - 22, bottom - 16);
@@ -812,30 +819,246 @@ public final class RootView extends JPanel {
         paintToggleRow(g, x + 18, top + 162, cw - 36, "Блокировать рекламу", "Локальный rule-set geosite-ads · только в умном режиме", s.blockAds, true, () -> { store.data.settings.blockAds = !s.blockAds; afterRoutingChange(); });
 
         int cy = top + 252;
-        Ui.fillRound(g, x, cy, cw, 228, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, cy, cw, 228, 26, Theme.OUTLINE_SOFT, 1f);
+        Ui.fillRound(g, x, cy, cw, 284, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, cy, cw, 284, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ПОДКЛЮЧЕНИЕ", x + 2, cy);
-        paintToggleRow(g, x + 18, cy + 34, cw - 36, "Авто-выбор лучшего сервера", "urltest · интервал 3 минуты · выбирается по доступности", s.autoSelectServer, true, () -> selectAutoToggle());
-        paintToggleRow(g, x + 18, cy + 92, cw - 36, "Автоподключение при запуске", "Запускать sing-box и системный прокси при старте приложения", s.autoConnect, true, () -> { store.data.settings.autoConnect = !s.autoConnect; store.save(); repaint(); });
-        paintToggleRow(g, x + 18, cy + 150, cw - 36, "Kill switch", "На ПК в режиме системного прокси не применяется — нужен TUN-режим", s.killSwitch, false, () -> {});
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, cy + 148, x + cw - 18, cy + 148);
+        Ui.text(g, "Режим подключения", x + 18, cy + 38, Theme.bold(15), Theme.TEXT_PRIMARY);
+        Ui.text(g, "TUN (VPN) — весь трафик компьютера через Wintun-адаптер; системный прокси — только приложения, использующие прокси Windows.", x + 18, cy + 64, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
+        int modeW = 204, modeY = cy + 90;
+        for (int i = 0; i < 2; i++) {
+            boolean active = (i == 0 && !"TUN".equals(s.connectionMode)) || (i == 1 && "TUN".equals(s.connectionMode));
+            int bx = x + 18 + i * (modeW + 8);
+            Ui.fillRound(g, bx, modeY, modeW, 38, 13, active ? Theme.alpha(Theme.ACCENT, 0.22f) : Theme.SURFACE_ELEVATED);
+            Ui.strokeRound(g, bx, modeY, modeW, 38, 13, active ? Theme.alpha(Theme.ACCENT_SECONDARY, 0.55f) : Theme.OUTLINE_SOFT, 1f);
+            String label = i == 0 ? "Системный прокси" : "TUN (VPN) · Wintun";
+            Ui.icon(g, i == 0 ? "globe" : "shield", bx + 12, modeY + 10, 17, active ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY, 1.7f);
+            Ui.text(g, label, bx + 36, modeY + 11, active ? Theme.bold(11.4f) : Theme.medium(11.4f), active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+            final String mode = i == 0 ? "PROXY" : "TUN";
+            addScrolledHotspot(bx, modeY, modeW, 38, () -> selectConnectionMode(mode));
+        }
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, cy + 142, x + cw - 18, cy + 142);
+        paintToggleRow(g, x + 18, cy + 146, cw - 36, "Авто-выбор лучшего сервера", "urltest · интервал 3 минуты · выбирается по доступности", s.autoSelectServer, true, () -> selectAutoToggle());
+        paintToggleRow(g, x + 18, cy + 204, cw - 36, "Автоподключение при запуске", "Запускать выбранный режим (TUN или системный прокси) при старте приложения", s.autoConnect, true, () -> { store.data.settings.autoConnect = !s.autoConnect; store.save(); repaint(); });
 
-        int sy = cy + 244;
-        Ui.fillRound(g, x, sy, cw, 146, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, sy, cw, 146, 26, Theme.OUTLINE_SOFT, 1f);
+        int sy = cy + 300;
+        Ui.fillRound(g, x, sy, cw, 162, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, sy, cw, 162, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "СИСТЕМА", x + 2, sy);
         Ui.text(g, "Режим подключения", x + 18, sy + 40, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
-        Ui.textRight(g, "Системный прокси Windows", x + cw - 18, sy + 40, Theme.medium(12), Theme.ACCENT_SECONDARY);
-        Ui.text(g, "Локальный endpoint", x + 18, sy + 69, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
-        Ui.textRight(g, "127.0.0.1:2080 · HTTP + SOCKS5", x + cw - 18, sy + 69, Theme.medium(12), Theme.TEXT_SECONDARY);
-        Ui.text(g, "DNS через прокси", x + 18, sy + 98, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
-        Ui.textRight(g, "DoH 1.1.1.1 · bootstrap напрямую", x + cw - 18, sy + 98, Theme.medium(12), Theme.TEXT_SECONDARY);
-        Ui.text(g, "Kill switch и TUN в этой версии не реализованы: системный прокси не перехватывает весь трафик. ПК-версия использует те же rule-set и sing-box, что и Android.", x + 18, sy + 121, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        Ui.textRight(g, "TUN".equals(s.connectionMode) ? "TUN (VPN) · Wintun" : "Системный прокси Windows", x + cw - 18, sy + 40, Theme.medium(12), Theme.ACCENT_SECONDARY);
+        Ui.text(g, "Драйвер / права", x + 18, sy + 67, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
+        Ui.textRight(g, Engine.isElevated() ? "Wintun · администратор" : "Wintun · нужен запуск от администратора", x + cw - 18, sy + 67, Theme.medium(12), Engine.isElevated() ? Theme.CONNECTED : Theme.WARNING);
+        Ui.text(g, "DNS через прокси", x + 18, sy + 94, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
+        Ui.textRight(g, "DoH 1.1.1.1 · bootstrap напрямую", x + cw - 18, sy + 94, Theme.medium(12), Theme.TEXT_SECONDARY);
+        Ui.text(g, "Kill switch в Beta не реализован. TUN направляет через туннель весь трафик, включая игры и службы; для него нужны права администратора.", x + 18, sy + 116, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "Системный прокси работает без них, но только для приложений, использующих прокси Windows.", x + 18, sy + 132, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
 
-        int bottom = sy + 146 + 20;
+        int py = sy + 178;
+        paintCardBase(g, x, py, cw, 72, 22);
+        paintLinkRow(g, x + 10, py + 10, cw - 20, 52, "apps", "Правила процессов", "Выбрать активные приложения или добавить exe вручную · напрямую / по маршруту", "Настроить", () -> setPage(Page.PROCESSES));
+
+        int bottom = py + 72 + 20;
         maxPageScroll = Math.max(0, bottom - (h - RIGHT_MARGIN));
         int clamped = clamp(sc, 0, maxPageScroll);
         if (clamped != sc) scrolls.put(Page.PROTECTION, clamped);
+    }
+
+    private void selectConnectionMode(String mode) {
+        if (mode == null) return;
+        if (mode.equalsIgnoreCase(store.data.settings.connectionMode)) return;
+        if ("TUN".equals(mode) && !Engine.isElevated()) {
+            int ans = javax.swing.JOptionPane.showConfirmDialog(this,
+                "TUN-режим направляет весь трафик компьютера через VPN-адаптер Wintun и требует прав администратора.\n\nПерезапустить Artisha Connect от имени администратора?",
+                "Artisha Connect · TUN-режим", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
+            if (ans == javax.swing.JOptionPane.YES_OPTION) {
+                store.data.settings.connectionMode = "TUN";
+                store.save();
+                if (relaunchElevated()) {
+                    if (host != null) host.exit(); else System.exit(0);
+                } else {
+                    store.data.settings.connectionMode = "PROXY";
+                    store.save();
+                    repaint();
+                }
+            } else {
+                toast("TUN-режим требует прав администратора — оставлен системный прокси", true);
+            }
+            return;
+        }
+        store.data.settings.connectionMode = "TUN".equals(mode) ? "TUN" : "PROXY";
+        afterRoutingChange();
+        toast("Режим подключения: " + ("TUN".equals(mode) ? "TUN (VPN) через Wintun" : "системный прокси Windows"), false);
+    }
+
+    private boolean relaunchElevated() {
+        try {
+            String exe = System.getProperty("jpackage.app-path", "").trim();
+            if (exe.isEmpty()) exe = ProcessHandle.current().info().command().orElse("");
+            String lower = exe.toLowerCase(Locale.ROOT);
+            if (exe.isEmpty() || lower.endsWith("java.exe") || lower.endsWith("javaw.exe")) {
+                toast("Перезапустите Artisha Connect от имени администратора (правый клик → «Запуск от имени администратора»)", true);
+                return false;
+            }
+            String ps = "Start-Process -FilePath '" + exe.replace("'", "''") + "' -Verb RunAs";
+            new ProcessBuilder("powershell.exe", "-NoProfile", "-Command", ps).start();
+            return true;
+        } catch (Exception e) {
+            toast("Не удалось запросить права администратора: " + e.getMessage(), true);
+            return false;
+        }
+    }
+
+    private void refreshProcesses() {
+        if (processesScanning) return;
+        processesScanning = true;
+        new Thread(() -> {
+            java.util.TreeSet<String> names = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            try {
+                ProcessHandle.allProcesses().forEach(ph -> {
+                    try {
+                        String cmd = ph.info().command().orElse("");
+                        if (cmd.isEmpty()) return;
+                        int slash = Math.max(cmd.lastIndexOf('\\'), cmd.lastIndexOf('/'));
+                        String name = (slash >= 0 ? cmd.substring(slash + 1) : cmd).trim().toLowerCase(Locale.ROOT);
+                        if (name.endsWith(".exe") && !name.equals("artisha connect.exe") && !name.equals("java.exe") && !name.equals("javaw.exe")) names.add(name);
+                    } catch (Exception ignored) {}
+                });
+            } catch (Exception ignored) {}
+            synchronized (activeProcesses) {
+                activeProcesses.clear();
+                int count = 0;
+                for (String n : names) { activeProcesses.add(n); if (++count >= 90) break; }
+            }
+            processesRefreshedAt = System.currentTimeMillis();
+            processesScanning = false;
+            SwingUtilities.invokeLater(() -> { toast("Найдено активных процессов: " + activeProcesses.size(), false); repaint(); });
+        }, "artisha-process-scan").start();
+    }
+
+    private static String normalizeProcessName(String raw) {
+        String name = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        name = name.replace("\\", "/");
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        if (name.isEmpty()) return "";
+        if (!name.endsWith(".exe")) name = name + ".exe";
+        return name;
+    }
+
+    private void manualAddProcess() {
+        String raw = (String) javax.swing.JOptionPane.showInputDialog(this,
+            "Имя процесса (например, roblox.exe):", "Artisha Connect · Добавить процесс", javax.swing.JOptionPane.QUESTION_MESSAGE, null, null, "roblox.exe");
+        if (raw == null) return;
+        String name = normalizeProcessName(raw);
+        if (name.isEmpty() || name.length() < 5) { toast("Введите имя exe, например roblox.exe", true); return; }
+        String[] options = {"По маршруту", "Напрямую", "Отмена"};
+        int choice = javax.swing.JOptionPane.showOptionDialog(this,
+            "Как пускать " + name + "?",
+            "Artisha Connect · Правило процесса",
+            javax.swing.JOptionPane.DEFAULT_OPTION, javax.swing.JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        if (choice == 0) setProcessRule(name, "proxy");
+        else if (choice == 1) setProcessRule(name, "direct");
+    }
+
+    private void setProcessRule(String rawName, String action) {
+        String name = normalizeProcessName(rawName);
+        if (name.isEmpty()) return;
+        Models.Settings s = store.data.settings;
+        if ("remove".equals(action) || action.equals(s.processRules.get(name))) s.processRules.remove(name);
+        else if ("proxy".equals(action) || "direct".equals(action)) s.processRules.put(name, action);
+        store.save();
+        store.addLog(1, "Правило процесса " + name + ": " + (s.processRules.containsKey(name) ? ("proxy".equals(s.processRules.get(name)) ? "по маршруту" : "напрямую") : "снято"));
+        toast(name + ": " + (s.processRules.containsKey(name) ? ("proxy".equals(s.processRules.get(name)) ? "по маршруту" : "напрямую") : "правило снято"), false);
+        afterRoutingChange();
+    }
+
+    private void paintProcesses(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintHeader(g, "Процессы", "Какие приложения идут напрямую, а какие по маршруту", false);
+        paintHeaderButton(g, "Добавить", w, this::manualAddProcess);
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.PROCESSES, 0);
+        int y = 112 - sc;
+        Models.Settings s = store.data.settings;
+        Ui.fillRound(g, x, y, cw, 104, 24, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 104, 24, Theme.OUTLINE_SOFT, 1f);
+        Ui.icon(g, "apps", x + 18, y + 18, 22, Theme.ACCENT_SECONDARY, 1.7f);
+        Ui.text(g, "Правила по процессам", x + 50, y + 14, Theme.bold(14), Theme.TEXT_PRIMARY);
+        Ui.text(g, "Действуют для трафика, который проходит через sing-box. Полный per-app bypass работает в TUN-режиме;", x + 50, y + 39, Theme.regular(10.2f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "в системном прокси приложение видит только трафик, отправленный в прокси Windows. Правила применяются при подключении.", x + 50, y + 56, Theme.regular(10.2f), Theme.TEXT_SECONDARY);
+        String modeText = "TUN".equals(s.connectionMode) ? "Текущий режим: TUN (VPN)" : "Текущий режим: системный прокси";
+        Ui.pill(g, modeText, x + 50, y + 84, Theme.medium(9.4f), "TUN".equals(s.connectionMode) ? Theme.CONNECTED : Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH);
+        y += 120;
+
+        int ruleRows = Math.max(1, s.processRules.size());
+        int rulesH = 42 + 44 + ruleRows * 40;
+        Ui.fillRound(g, x, y, cw, rulesH, 24, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, rulesH, 24, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "НАЗНАЧЕННЫЕ ПРАВИЛА · " + s.processRules.size(), x + 2, y);
+        int ry = y + 38;
+        if (s.processRules.isEmpty()) {
+            Ui.text(g, "Правил пока нет — все процессы идут по общему маршруту (умному или глобальному).", x + 20, ry + 8, Theme.regular(11.2f), Theme.TEXT_SECONDARY);
+            ry += 44;
+        } else {
+            for (Map.Entry<String, String> e : new ArrayList<>(s.processRules.entrySet())) {
+                boolean isProxy = "proxy".equals(e.getValue());
+                Ui.fillRound(g, x + 14, ry, cw - 28, 36, 11, Theme.SURFACE_ELEVATED);
+                Ui.icon(g, isProxy ? "shield" : "download", x + 26, ry + 10, 16, isProxy ? Theme.ACCENT_SECONDARY : Theme.CONNECTED, 1.7f);
+                Ui.text(g, e.getKey(), x + 52, ry + 9, Theme.semibold(11.8f), Theme.TEXT_PRIMARY);
+                int pw = 112; int px = x + cw - 28 - pw - 42;
+                Ui.fillRound(g, px, ry + 6, pw, 24, 12, Theme.alpha(isProxy ? Theme.ACCENT : Theme.CONNECTED, 0.14f));
+                Ui.textCentered(g, isProxy ? "По маршруту" : "Напрямую", px + pw / 2f, ry + 11, Theme.semibold(9.8f), isProxy ? Theme.ACCENT_SECONDARY : Theme.CONNECTED);
+                Ui.icon(g, "close", x + cw - 52, ry + 11, 14, Theme.TEXT_TERTIARY, 1.7f);
+                final String name = e.getKey();
+                addScrolledHotspot(px, ry + 6, pw, 24, () -> setProcessRule(name, isProxy ? "direct" : "proxy"));
+                addScrolledHotspot(x + cw - 62, ry + 4, 38, 28, () -> setProcessRule(name, "remove"));
+                ry += 40;
+            }
+        }
+        y += rulesH + 16;
+
+        List<String> snapshot;
+        synchronized (activeProcesses) { snapshot = new ArrayList<>(activeProcesses); }
+        int procRows = Math.max(3, Math.min(24, snapshot.size()));
+        int procH = 48 + procRows * 44 + 10;
+        Ui.fillRound(g, x, y, cw, procH, 24, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, procH, 24, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "АКТИВНЫЕ ПРОЦЕССЫ · " + snapshot.size(), x + 2, y);
+        int refreshW = 102, refreshX = x + cw - 18 - refreshW - 12; int refreshY = y + 10;
+        Ui.fillRound(g, refreshX, refreshY, refreshW, 28, 11, isHover(refreshX, refreshY, refreshW, 28) ? Theme.SURFACE_HIGH : Theme.alpha(Theme.SURFACE_HIGH, 0.6f));
+        Ui.icon(g, "refresh", refreshX + 10, refreshY + 7, 14, Theme.ACCENT_SECONDARY, 1.7f);
+        Ui.text(g, processesScanning ? "Сканирую…" : "Обновить", refreshX + 29, refreshY + 8, Theme.semibold(10), Theme.ACCENT_SECONDARY);
+        addScrolledHotspot(refreshX, refreshY, refreshW, 28, this::refreshProcesses);
+        int py = y + 46;
+        if (snapshot.isEmpty()) {
+            Ui.text(g, processesScanning ? "Сканирую запущенные процессы…" : "Нажмите «Обновить», чтобы увидеть активные процессы.", x + 20, py + 14, Theme.regular(11.2f), Theme.TEXT_SECONDARY);
+        } else {
+            for (int i = 0; i < Math.min(snapshot.size(), 24); i++) {
+                String name = snapshot.get(i);
+                String rule = s.processRules.get(name);
+                Ui.text(g, name, x + 20, py + 11, Theme.semibold(11.6f), Theme.TEXT_PRIMARY);
+                int bw = 116, gap = 6, bx2 = x + cw - 20 - bw * 2 - gap;
+                boolean directActive = "direct".equals(rule), proxyActive = "proxy".equals(rule);
+                for (int k = 0; k < 2; k++) {
+                    boolean active = k == 0 ? directActive : proxyActive;
+                    int bx = bx2 + k * (bw + gap);
+                    Ui.fillRound(g, bx, py + 4, bw, 30, 11, active ? Theme.alpha(k == 0 ? Theme.CONNECTED : Theme.ACCENT, 0.18f) : Theme.SURFACE_ELEVATED);
+                    Ui.strokeRound(g, bx, py + 4, bw, 30, 11, active ? Theme.alpha(k == 0 ? Theme.CONNECTED : Theme.ACCENT_SECONDARY, 0.45f) : Theme.OUTLINE_SOFT, 1f);
+                    Ui.textCentered(g, k == 0 ? "Напрямую" : "По маршруту", bx + bw / 2f, py + 11, active ? Theme.bold(9.7f) : Theme.medium(9.7f), active ? (k == 0 ? Theme.CONNECTED : Theme.ACCENT_SECONDARY) : Theme.TEXT_SECONDARY);
+                    final String act = k == 0 ? "direct" : "proxy";
+                    addScrolledHotspot(bx, py + 4, bw, 30, () -> setProcessRule(name, act));
+                }
+                g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 20, py + 41, x + cw - 20, py + 41);
+                py += 44;
+            }
+            if (snapshot.size() > 24) Ui.text(g, "…и ещё " + (snapshot.size() - 24) + " процессов — добавьте нужный вручную по кнопке «Добавить».", x + 20, py + 4, Theme.regular(10), Theme.TEXT_TERTIARY);
+        }
+        y += procH + 18;
+        Ui.text(g, "Подсказка: при активном подключении конфигурация пересобирается автоматически — настройка вступает в силу сразу.", x + 4, y, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "В системном прокси-режиме приложения, игнорирующие прокси, идут напрямую вне зависимости от правил.", x + 4, y + 16, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        y += 48;
+        maxPageScroll = Math.max(0, y - (h - RIGHT_MARGIN));
+        scrolls.put(Page.PROCESSES, clamp(sc, 0, maxPageScroll));
     }
 
     private void selectAutoToggle() {
@@ -901,11 +1124,8 @@ public final class RootView extends JPanel {
     private void beginInstall() {
         if (updater == null) return;
         if (updater.launchInstaller()) {
-            toast("Запускаю установщик обновления. Приложение сейчас закроется.", false);
-            new Thread(() -> {
-                try { Thread.sleep(900); } catch (InterruptedException ignored) {}
-                SwingUtilities.invokeLater(() -> { if (host != null) host.exit(); else System.exit(0); });
-            }, "artisha-update-exit").start();
+            toast("Установщик обновления будет открыт через 2 секунды. Приложение закрывается…", false);
+            SwingUtilities.invokeLater(() -> { if (host != null) host.exit(); else System.exit(0); });
         } else toast(updater.error() == null ? "Не удалось запустить установщик" : updater.error(), true);
     }
 

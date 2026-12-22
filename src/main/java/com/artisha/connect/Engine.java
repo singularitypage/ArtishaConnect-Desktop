@@ -31,6 +31,7 @@ public final class Engine {
     private volatile Process process;
     private volatile String error;
     private volatile String connectedProfileId = "";
+    private volatile String activeMode = "PROXY";
     private volatile long connectedAt;
     private volatile long downloadBytesPerSec, uploadBytesPerSec, downloadTotal, uploadTotal;
     private volatile Thread statsThread;
@@ -52,6 +53,7 @@ public final class Engine {
     public boolean isActive() { return phase == Phase.CONNECTED || phase == Phase.CONNECTING; }
     public String error() { return error; }
     public String connectedProfileId() { return connectedProfileId; }
+    public String activeMode() { return activeMode; }
     public long connectedAt() { return connectedAt; }
     public long downloadRate() { return downloadBytesPerSec; }
     public long uploadRate() { return uploadBytesPerSec; }
@@ -92,6 +94,15 @@ public final class Engine {
         if (reconnect) reconnectAsync();
     }
 
+    /** True when the current process has an elevated Windows token. */
+    public static boolean isElevated() {
+        try {
+            Process p = new ProcessBuilder("net.exe", "session").redirectErrorStream(true).start();
+            p.getInputStream().readAllBytes();
+            return p.waitFor(4, TimeUnit.SECONDS) && p.exitValue() == 0;
+        } catch (Exception e) { return false; }
+    }
+
     /** Blocking connect; run from a worker thread (the UI calls connectAsync/toggleAsync). */
     public void connect() {
         synchronized (lifeCycle) {
@@ -105,12 +116,18 @@ public final class Engine {
                 Models.Profile selected = store.data.selectedProfile();
                 if (selected == null) throw new IllegalStateException("Сначала добавьте подписку или выберите профиль");
                 if (!CoreService.init()) throw new IllegalStateException("Rust-ядро недоступно: " + CoreService.loadError());
-                String config = CoreService.buildEngineConfig(selected, store.data.allProfiles(), store.data.settings, mixedPort, clashPort);
+                boolean tun = "TUN".equalsIgnoreCase(store.data.settings.connectionMode);
+                if (tun && !isElevated()) throw new IllegalStateException("TUN-режим требует прав администратора. Запустите Artisha Connect от имени администратора или выберите «Системный прокси» в разделе «Защита».");
+                if (tun && !Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll"))) throw new IllegalStateException("Не найден wintun.dll рядом с sing-box.exe");
+                activeMode = tun ? "TUN" : "PROXY";
+                String config = tun
+                    ? CoreService.buildTunConfig(selected, store.data.allProfiles(), store.data.settings, clashPort)
+                    : CoreService.buildEngineConfig(selected, store.data.allProfiles(), store.data.settings, mixedPort, clashPort);
                 Path cfg = configFile();
                 Files.createDirectories(cfg.getParent());
                 Files.writeString(cfg, config, StandardCharsets.UTF_8);
                 store.addLog(1, "Соединение: " + selected.name + " · " + selected.type + " · " + selected.server + ":" + selected.port);
-                store.addLog(1, "Конфигурация собрана Rust-ядром; системный прокси → 127.0.0.1:" + mixedPort);
+                store.addLog(1, "Конфигурация собрана Rust-ядром; режим " + (tun ? "TUN (Wintun) · весь трафик через VPN-адаптер" : "системный прокси → 127.0.0.1:" + mixedPort));
 
                 Process check = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", cfg.toString())
                     .redirectErrorStream(true).start();
@@ -142,11 +159,11 @@ public final class Engine {
                 long deadline = System.currentTimeMillis() + 12000;
                 while (System.currentTimeMillis() < deadline) {
                     if (!p.isAlive()) throw new IllegalStateException("sing-box завершился: " + lastLines());
-                    if (portOpen(mixedPort)) { ready = true; break; }
+                    if (tun ? clashReady() : portOpen(mixedPort)) { ready = true; break; }
                     Thread.sleep(150);
                 }
-                if (!ready) throw new IllegalStateException("sing-box не открыл локальный прокси за 12 секунд: " + lastLines());
-                if (!SystemProxy.enable(mixedPort, backupFile, s -> store.addLog(1, s))) {
+                if (!ready) throw new IllegalStateException("sing-box не открыл " + (tun ? "TUN-интерфейс (Clash API)" : "локальный прокси") + " за 12 секунд: " + lastLines());
+                if (!tun && !SystemProxy.enable(mixedPort, backupFile, s -> store.addLog(1, s))) {
                     throw new IllegalStateException("Не удалось включить системный прокси Windows");
                 }
                 downloadTotal = 0; uploadTotal = 0; downloadBytesPerSec = 0; uploadBytesPerSec = 0;
@@ -154,7 +171,7 @@ public final class Engine {
                 connectedAt = System.currentTimeMillis();
                 phase = Phase.CONNECTED;
                 startStats();
-                store.addLog(1, "Подключено: " + selected.name + " через " + CoreService.singBoxVersion() + " и " + CoreService.rustVersion());
+                store.addLog(1, "Подключено (" + (tun ? "TUN" : "system proxy") + "): " + selected.name + " через " + CoreService.singBoxVersion() + " и " + CoreService.rustVersion());
                 notifyListeners();
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -252,6 +269,16 @@ public final class Engine {
     private static boolean portOpen(int port) {
         try (Socket socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", port), 250); return true; }
         catch (Exception e) { return false; }
+    }
+
+    private boolean clashReady() {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + clashPort + "/connections").openConnection();
+            c.setConnectTimeout(250); c.setReadTimeout(400);
+            c.setRequestProperty("Authorization", "Bearer artisha-desktop");
+            int code = c.getResponseCode(); c.disconnect();
+            return code == 200;
+        } catch (Exception e) { return false; }
     }
 
     private static String readAll(java.io.InputStream input) throws Exception {

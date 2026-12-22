@@ -210,6 +210,9 @@ public final class Ui {
                 p.moveTo(3, 6.5); p.lineTo(9.5, 6.5); p.lineTo(11.5, 9); p.lineTo(21, 9); p.lineTo(21, 19); p.lineTo(3, 19); p.closePath(); c.draw(p); break;
             case "snow":
                 c.draw(new Line2D.Double(12, 3, 12, 21)); c.draw(new Line2D.Double(4.2, 7.5, 19.8, 16.5)); c.draw(new Line2D.Double(19.8, 7.5, 4.2, 16.5)); break;
+            case "apps":
+                c.draw(roundRect(3.5, 3.5, 7, 7, 1.8)); c.draw(roundRect(13.5, 3.5, 7, 7, 1.8));
+                c.draw(roundRect(3.5, 13.5, 7, 7, 1.8)); c.draw(roundRect(13.5, 13.5, 7, 7, 1.8)); break;
             default:
                 c.draw(new Ellipse2D.Double(4, 4, 16, 16)); break;
         }

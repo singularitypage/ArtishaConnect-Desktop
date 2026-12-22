@@ -123,7 +123,17 @@ public final class Updater {
     public boolean launchInstaller() {
         Path file = installerFile;
         if (phase != Phase.READY_TO_INSTALL || file == null || !Files.isRegularFile(file)) return false;
-        try { new ProcessBuilder(file.toAbsolutePath().toString()).start(); return true; }
+        try {
+            // Close the running app first so its shutdown hook restores the Windows proxy and no
+            // installed files are locked. A tiny detached cmd waits two seconds and then runs the
+            // setup EXE. The updater itself never silently replaces files.
+            Path script = store.dataDir.resolve("updates").resolve("run-update.cmd");
+            Files.createDirectories(script.getParent());
+            String content = "@echo off\r\ntimeout /t 2 /nobreak >nul\r\nstart \"\" \"" + file.toAbsolutePath() + "\"\r\n";
+            Files.write(script, content.getBytes(java.nio.charset.Charset.defaultCharset()));
+            new ProcessBuilder("cmd.exe", "/c", script.toString()).start();
+            return true;
+        }
         catch (Exception e) { error = "Не удалось запустить установщик: " + e.getMessage(); phase = Phase.ERROR; fire(); return false; }
     }
 

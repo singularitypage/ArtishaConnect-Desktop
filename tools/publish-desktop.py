@@ -5,7 +5,7 @@ release in singularitypage/ArtishaConnect-Desktop, uploads assets and publishes 
 The GitHub token is read from git credential fill and is never printed.
 """
 from __future__ import annotations
-import argparse, hashlib, json, pathlib, re, subprocess, sys, time, urllib.parse, urllib.request, urllib.error, http.client
+import argparse, hashlib, json, pathlib, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, urllib.error, http.client
 
 REPO = "singularitypage/ArtishaConnect-Desktop"
 API = "https://api.github.com"
@@ -119,6 +119,10 @@ def main() -> int:
     }
     latest = rel / "latest.json"
     latest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    # Stable filename used by the website button; each release re-uploads the current installer under it.
+    alias = rel / "ArtishaConnect-Setup.exe"
+    if alias.resolve() != installer.resolve():
+        shutil.copyfile(installer, alias)
     sums = [installer, portable, source, latest]
     (rel / "SHA256SUMS.txt").write_text("".join(f"{sha256(p)}  {p.name}\n" for p in sums), encoding="utf-8")
     print("latest.json:", version, version_code, "installer", installer.stat().st_size, "bytes", manifest["installer"]["sha256"])
@@ -141,7 +145,7 @@ def main() -> int:
     release = req("POST", f"{API}/repos/{REPO}/releases", tok, json.dumps({"tag_name": tag, "target_commitish": "main", "name": f"Artisha Connect для Windows {version}", "body": body, "draft": True, "prerelease": False}).encode("utf-8"))
     rid = release["id"]
     print("draft release", tag, "id", rid)
-    assets = [installer, portable, source, latest, rel / "SHA256SUMS.txt"]
+    assets = [installer, portable, source, latest, rel / "SHA256SUMS.txt", rel / "ArtishaConnect-Setup.exe"]
     for a in assets:
         upload_asset(REPO, rid, a, tok)
     published = req("PATCH", f"{API}/repos/{REPO}/releases/{rid}", tok, json.dumps({"draft": False, "prerelease": False, "make_latest": "true"}).encode("utf-8"))
