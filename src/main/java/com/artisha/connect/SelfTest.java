@@ -104,9 +104,9 @@ public final class SelfTest {
             check(store.data.selectedProfile() != null && store.data.selectedProfile().id.equals(sub.profiles.get(0).id), "First profile selected after import");
             Store reopened = new Store(tmp.resolve("data"));
             check(reopened.data.allProfiles().size() == 1 && reopened.data.settings.selectedProfileId.equals(store.data.settings.selectedProfileId), "Store persistence roundtrip");
-            reopened.data.settings.showMemoryUsage = true; reopened.data.settings.autoSelectServer = true; reopened.save();
-            Store reopened2 = new Store(tmp.resolve("data"));
-            check(reopened2.data.settings.showMemoryUsage && reopened2.data.settings.autoSelectServer, "New settings persisted");
+  reopened.data.settings.showMemoryUsage = true; reopened.data.settings.autoSelectServer = true; reopened.data.settings.newYearTheme = false; reopened.save();
+  Store reopened2 = new Store(tmp.resolve("data"));
+  check(reopened2.data.settings.showMemoryUsage && reopened2.data.settings.autoSelectServer && !reopened2.data.settings.newYearTheme, "New settings persisted");
 
             // Remote metadata + redaction through Rust
             Models.RemoteMeta meta = CoreService.parseRemoteMetadata("upload=100; download=250; total=1000; expire=1780000000", "12");

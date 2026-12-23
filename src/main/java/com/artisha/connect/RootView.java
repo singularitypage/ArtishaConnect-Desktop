@@ -38,7 +38,6 @@ import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Calendar;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -120,10 +119,10 @@ public final class RootView extends JPanel {
         setFocusable(true);
         try { icon = ImageIO.read(CoreService.resource("app-icon-512.png").toFile()); } catch (Exception ignored) {}
         Random rnd = new Random(20261222L);
-        for (int i = 0; i < 14; i++) {
+        for (int i = 0; i < 18; i++) {
             flake f = new flake();
-            f.x = rnd.nextFloat(); f.phase = rnd.nextFloat(); f.speed = 0.45f + rnd.nextFloat() * 0.40f;
-            f.radius = 0.65f + rnd.nextFloat() * 1.05f; f.sway = 6f + rnd.nextFloat() * 10f;
+            f.x = rnd.nextFloat(); f.phase = rnd.nextFloat(); f.speed = 2.8f + rnd.nextFloat() * 2.0f;
+            f.radius = 0.65f + rnd.nextFloat() * 1.05f; f.sway = 8f + rnd.nextFloat() * 12f;
             f.alpha = 0.13f + rnd.nextFloat() * 0.16f; f.star = i % 4 == 0 ? 1 : 0; flakes.add(f);
         }
         MouseAdapter mouse = new MouseAdapter() {
@@ -494,19 +493,16 @@ public final class RootView extends JPanel {
     }
 
     private boolean snowActive() {
-        Calendar c = Calendar.getInstance();
-        int m = c.get(Calendar.MONTH), d = c.get(Calendar.DAY_OF_MONTH);
-        return m == Calendar.DECEMBER || (m == Calendar.JANUARY && d < 20);
+        return store != null && store.data != null && store.data.settings.newYearTheme;
     }
 
     private void paintSnow(Graphics2D g) {
         if (!snowActive()) return;
-        long ms = System.currentTimeMillis();
+        float elapsed = (System.nanoTime() - startNanos) / 1_000_000_000f;
         for (int i = 0; i < flakes.size(); i++) {
             flake f = flakes.get(i);
-            float elapsed = (ms % 180000L) / 1000f;
             float yy = ((f.phase + elapsed * f.speed / 180f) % 1f) * getHeight();
-            float xx = f.x * getWidth() + (float) Math.sin(elapsed * 0.4f + i) * f.sway;
+            float xx = f.x * getWidth() + (float) Math.sin(elapsed * 0.65f + i) * f.sway;
             float radius = Math.max(0.7f, f.radius);
             Color col = Theme.alpha(Theme.SNOW, f.alpha);
             g.setColor(col);
@@ -1348,8 +1344,8 @@ public final class RootView extends JPanel {
         int y = 112 - sc;
         Models.Settings s = store.data.settings;
 
-        Ui.fillRound(g, x, y, cw, 164, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 164, 26, Theme.OUTLINE_SOFT, 1f);
+        Ui.fillRound(g, x, y, cw, 222, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 222, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ОФОРМЛЕНИЕ", x + 2, y);
         paintToggleRow(g, x + 18, y + 34, cw - 36, "Экспериментальный Discord-дизайн", "Плоские панели без лишних рамок, мягкие скругления, фирменные акценты Artisha", s.experimentalDesign, true, () -> {
             store.data.settings.experimentalDesign = !store.data.settings.experimentalDesign;
@@ -1362,7 +1358,13 @@ public final class RootView extends JPanel {
             store.save(); reapplyTheme();
             toast("LIGHT".equalsIgnoreCase(store.data.settings.themeMode) ? "Включена светлая тема" : "Включена тёмная тема", false);
         });
-        y += 182;
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 156, x + cw - 18, y + 156);
+        paintToggleRow(g, x + 18, y + 158, cw - 36, "Новогодняя тема", "Снегопад на всех экранах · включается в любой сезон, снежинки падают быстрее", s.newYearTheme, true, () -> {
+            store.data.settings.newYearTheme = !store.data.settings.newYearTheme;
+            store.save(); repaint();
+            toast(store.data.settings.newYearTheme ? "Новогодняя тема включена" : "Новогодняя тема выключена", false);
+        });
+        y += 240;
 
         Ui.fillRound(g, x, y, cw, 240, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, 240, 26, Theme.OUTLINE_SOFT, 1f);

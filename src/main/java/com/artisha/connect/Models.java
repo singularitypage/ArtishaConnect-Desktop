@@ -170,6 +170,7 @@ public final class Models {
         public Map<String, String> processRules = new LinkedHashMap<>(); // exe name (lowercase) -> direct | proxy
         public String themeMode = "DARK";
         public boolean experimentalDesign = false;
+        public boolean newYearTheme = true;
 
         public Map<String, Object> toPersistJson() {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -178,6 +179,7 @@ public final class Models {
             m.put("autoConnect", autoConnect); m.put("autoSelectServer", autoSelectServer);
             m.put("killSwitch", killSwitch); m.put("showMemoryUsage", showMemoryUsage); m.put("themeMode", themeMode);
             m.put("experimentalDesign", experimentalDesign);
+            m.put("newYearTheme", newYearTheme);
             m.put("connectionMode", connectionMode);
             m.put("processRules", new LinkedHashMap<String, Object>(processRules));
             return m;
@@ -203,6 +205,7 @@ public final class Models {
             }
             String tm = Json.str(m.get("themeMode")); if (!tm.isEmpty()) s.themeMode = tm;
             s.experimentalDesign = Json.bool(m.get("experimentalDesign"));
+            s.newYearTheme = !m.containsKey("newYearTheme") || Json.bool(m.get("newYearTheme"));
             return s;
         }
     }
