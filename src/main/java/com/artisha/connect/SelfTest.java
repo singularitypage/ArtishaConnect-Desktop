@@ -119,6 +119,7 @@ public final class SelfTest {
 
             MemoryMonitor.Snapshot mem = MemoryMonitor.sample();
             check(mem.totalBytes > 0 && mem.appUsedBytes > 0 && mem.freeBytes >= 0, "MemoryMonitor returns real RAM values");
+            check(Files.isRegularFile(CoreService.resource("bin").resolve("ArtishaMemProbe.exe")), "Task Manager memory probe helper is bundled");
 
             // Offscreen rendering smoke test for every page
             Path shots = tmp.resolve("shots");

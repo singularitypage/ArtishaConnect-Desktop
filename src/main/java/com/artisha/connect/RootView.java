@@ -426,10 +426,13 @@ public final class RootView extends JPanel {
         g.fillRect(0, 0, SIDEBAR_W, h);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(SIDEBAR_W - 1, 0, SIDEBAR_W - 1, h);
         if (icon != null) Ui.drawImage(g, icon, 22, 26, 46, 46);
-        Ui.text(g, "Artisha", 78, 27, Theme.extrabold(18), Theme.TEXT_PRIMARY);
+        Ui.text(g, "Artisha", 78, 24, Theme.extrabold(18), Theme.TEXT_PRIMARY);
         float aw = Ui.width(g, "Artisha", Theme.extrabold(18));
-        Ui.text(g, " Connect", 78 + aw, 27, Theme.extrabold(18), Theme.ACCENT_SECONDARY);
-        Ui.text(g, "DESKTOP  ·  WINDOWS", 80, 58, Theme.semibold(8.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, " Connect", 78 + aw, 24, Theme.extrabold(18), Theme.ACCENT_SECONDARY);
+        float titleW = aw + Ui.width(g, " Connect", Theme.extrabold(18));
+        float topBetaW = Ui.width(g, "Beta", Theme.bold(10)) + 22;
+        Ui.pill(g, "Beta", 78 + (titleW - topBetaW) / 2f, 57, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
+        Ui.text(g, "DESKTOP  ·  WINDOWS", 78, 69, Theme.semibold(8.5f), Theme.TEXT_TERTIARY);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 94, SIDEBAR_W - 22, 94);
         Ui.text(g, "НАВИГАЦИЯ", 26, 111, Theme.semibold(9), Theme.TEXT_TERTIARY);
 
@@ -480,17 +483,13 @@ public final class RootView extends JPanel {
         Ui.text(g, "JNI · artisha-core-rs", 30, 628, Theme.regular(10), Theme.TEXT_TERTIARY);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(30, 651, 204, 651);
         Ui.text(g, "sing-box 1.14.10 · Wintun", 30, 663, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
-        Ui.text(g, "Windows x64 · Java 17 · Beta", 30, 679, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "Windows x64 · Java 17", 30, 679, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
 
         int bottom = h - 76;
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, bottom - 16, SIDEBAR_W - 22, bottom - 16);
-        Font footerFont = Theme.medium(10.2f);
-        Ui.text(g, "Artisha Connect " + AppInfo.VERSION_NAME + " · ПК", 26, bottom - 8, footerFont, Theme.TEXT_SECONDARY);
-        // Beta sits exactly under the second word of the bottom brand, not floating at the left edge.
-        float connectCenter = 26 + Ui.width(g, "Artisha ", footerFont) + Ui.width(g, "Connect", footerFont) / 2f;
-        float betaPillW = Ui.width(g, "Beta", Theme.bold(10)) + 22;
-        Ui.pill(g, "Beta", connectCenter - betaPillW / 2f, bottom + 25, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
-        Ui.textCentered(g, "GPL-3.0 · © 2026 Artisha", SIDEBAR_W / 2f, bottom + 38, Theme.regular(9.3f), Theme.TEXT_TERTIARY);
+        // All bottom footer lines share the same left edge.
+        Ui.text(g, "Artisha Connect " + AppInfo.VERSION_NAME + " · ПК", 26, bottom - 4, Theme.medium(10.2f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "GPL-3.0 · © 2026 Artisha", 26, bottom + 14, Theme.regular(9.3f), Theme.TEXT_TERTIARY);
     }
 
     private boolean snowActive() {
@@ -712,7 +711,10 @@ public final class RootView extends JPanel {
         Ui.text(g, "ОЗУ", x + 41, y + 12, Theme.semibold(9.4f), Theme.TEXT_TERTIARY);
         MemoryMonitor.Snapshot m = memory;
         Ui.text(g, m == null ? "…" : formatBytes(m.appUsedBytes), x + w - 18 - Ui.width(g, m == null ? "…" : formatBytes(m.appUsedBytes), Theme.bold(20)), y + 9, Theme.bold(20), Theme.TEXT_PRIMARY);
-        Ui.text(g, "JVM heap + non-heap", x + 18, y + 37, Theme.regular(9.6f), Theme.TEXT_TERTIARY);
+        String memSub = m == null ? "Чтение памяти Windows…"
+                : m.taskManagerSample ? (m.processCount > 1 ? "Artisha Connect + движок · как в Диспетчере задач" : "Artisha Connect · как в Диспетчере задач")
+                : "JVM heap + non-heap";
+        Ui.text(g, memSub, x + 18, y + 37, Theme.regular(9.6f), Theme.TEXT_TERTIARY);
         float frac = m == null ? 0f : m.usedFraction();
         float bx = x + 18, by = y + 61, bw = w - 36, bh = 5;
         Ui.fillRound(g, bx, by, bw, bh, bh / 2f, Theme.SURFACE_HIGH);
@@ -1364,7 +1366,7 @@ public final class RootView extends JPanel {
         Ui.fillRound(g, x, y, cw, 240, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, 240, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ДИАГНОСТИКА", x + 2, y);
-        paintToggleRow(g, x + 18, y + 34, cw - 36, "Показывать ОЗУ на главной", "Память JVM и устройства обновляется каждые 2 секунды", s.showMemoryUsage, true, () -> { store.data.settings.showMemoryUsage = !s.showMemoryUsage; store.save(); repaint(); });
+        paintToggleRow(g, x + 18, y + 34, cw - 36, "Показывать ОЗУ на главной", "Реальное потребление процесса из Windows (как в Диспетчере задач) · обновление каждые 2 секунды", s.showMemoryUsage, true, () -> { store.data.settings.showMemoryUsage = !s.showMemoryUsage; store.save(); repaint(); });
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 98, x + cw - 18, y + 98);
         paintLinkRow(g, x + 18, y + 102, cw - 36, 52, "history", "Журнал подключений", "События sing-box, системного прокси и приложения", store.logs.size() > 0 ? String.valueOf(store.logs.size()) : null, () -> setPage(Page.LOGS));
         paintLinkRow(g, x + 18, y + 156, cw - 36, 52, "doc", "Скопировать диагностику", "Версия, движок, профили, состояние соединения", null, this::copyDiagnostics);
