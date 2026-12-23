@@ -5,7 +5,7 @@
         WindowStartupLocation="CenterScreen" Background="#07111F"
         SystemDecorations="None" Title="Artisha Connect · Avalonia Lab">
   <Window.Styles>
-    <Style Selector="TextBlock.eyebrow"><Setter Property="Foreground" Value="#6EA5C7"/><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="LetterSpacing" Value="1.1"/></Style>
+    <Style Selector="TextBlock.eyebrow"><Setter Property="Foreground" Value="{DynamicResource AccentSoftBrush}"/><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="LetterSpacing" Value="1.1"/></Style>
     <Style Selector="TextBlock.h1"><Setter Property="Foreground" Value="#EAF7FF"/><Setter Property="FontSize" Value="30"/><Setter Property="FontWeight" Value="Bold"/></Style>
     <Style Selector="TextBlock.h2"><Setter Property="Foreground" Value="#EAF7FF"/><Setter Property="FontSize" Value="19"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
     <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#85A5BC"/><Setter Property="FontSize" Value="12"/></Style>
@@ -13,13 +13,13 @@
     <Style Selector="Border.pill"><Setter Property="Background" Value="#102B43"/><Setter Property="BorderBrush" Value="#1E5071"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="9,4"/></Style>
     <Style Selector="Button.nav"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#9BB8CE"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="14,12"/><Setter Property="CornerRadius" Value="12"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
     <Style Selector="Button.nav:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#10263A"/><Setter Property="Foreground" Value="#EAF7FF"/></Style>
-    <Style Selector="Button.nav.active"><Setter Property="Background" Value="#123C58"/><Setter Property="Foreground" Value="#78D7FF"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style Selector="Button.primary"><Setter Property="Background" Value="#3CCBFF"/><Setter Property="Foreground" Value="#04121E"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="13"/><Setter Property="Padding" Value="20,12"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style Selector="Button.primary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#6BDCFF"/></Style>
+    <Style Selector="Button.nav.active"><Setter Property="Background" Value="{DynamicResource NavActiveBrush}"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource AccentBrush}"/><Setter Property="Foreground" Value="{DynamicResource AccentOnBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="13"/><Setter Property="Padding" Value="20,12"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="Button.primary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/></Style>
     <Style Selector="Button.ghost"><Setter Property="Background" Value="#10283D"/><Setter Property="Foreground" Value="#C6E8FA"/><Setter Property="BorderBrush" Value="#234A66"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="11"/><Setter Property="Padding" Value="16,10"/></Style>
     <Style Selector="Button.win"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#99B8CE"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="16"/><Setter Property="Padding" Value="13,7"/><Setter Property="CornerRadius" Value="6"/></Style>
     <Style Selector="Button.win:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#1A344B"/></Style>
-    <Style Selector="Button.link"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#62D3FF"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="FontSize" Value="12"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
+    <Style Selector="Button.link"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="FontSize" Value="12"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
     <Style Selector="ListBox"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/></Style>
     <Style Selector="ListBoxItem"><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="6"/></Style>
     <Style Selector="ListBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="#123449"/></Style>
@@ -41,6 +41,7 @@
             <Button x:Name="NavLocations" Classes="nav" Content="◎   Локации" Click="OnNavLocations"/>
             <Button x:Name="NavProtection" Classes="nav" Content="◇   Защита" Click="OnNavProtection"/>
             <Button x:Name="NavMore" Classes="nav" Content="⋯   Ещё" Click="OnNavMore"/>
+            <Button x:Name="NavLabs" Classes="nav" Content="✦   Экспериментальные" Click="OnNavLabs"/>
             <Button x:Name="NavLogs" Classes="nav" Content="≡   Журнал" Click="OnNavLogs"/>
           </StackPanel>
         </StackPanel>
@@ -51,7 +52,7 @@
               <TextBlock x:Name="SidebarSubText" Text="Системный прокси" Foreground="#7695AC" FontSize="10.5" Margin="0,4,0,0"/>
             </StackPanel>
           </Border>
-          <TextBlock Text="Artisha Connect 2.0.0-experimental" Foreground="#5F819A" FontSize="10"/>
+          <TextBlock Text="Artisha Connect 2.1.0-experimental" Foreground="#5F819A" FontSize="10"/>
           <TextBlock Text="Avalonia 11 · .NET 8 · Rust core 0.3.0" Foreground="#516F86" FontSize="9.5"/>
         </StackPanel>
       </Grid>
@@ -77,7 +78,7 @@
           <Grid ColumnDefinitions="1.55*,*" ColumnSpacing="18">
             <Border Classes="card" Padding="30">
               <StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Classes="eyebrow" Text="СОСТОЯНИЕ ПОДКЛЮЧЕНИЯ"/><Border Classes="pill"><TextBlock Text="AVALONIA UI · .NET 8" FontSize="9" Foreground="#7EDBFF" FontWeight="SemiBold"/></Border></StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Classes="eyebrow" Text="СОСТОЯНИЕ ПОДКЛЮЧЕНИЯ"/><Border Classes="pill"><TextBlock Text="AVALONIA UI · .NET 8" FontSize="9" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold"/></Border></StackPanel>
                 <TextBlock x:Name="HomeStateText" Text="Отключено" FontSize="46" FontWeight="Bold" Foreground="#EAF7FF" Margin="0,20,0,0"/>
                 <TextBlock x:Name="HomeStateDetailText" Text="Готово к подключению" Classes="muted" Margin="0,5,0,0"/>
                 <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,32,0,0">
@@ -108,9 +109,9 @@
                 <TextBlock Classes="h2" Text="Новый интерфейс. Тот же сетевой фундамент."/>
                 <TextBlock Text="Avalonia 11 на .NET 8 вместо Swing. Ядро осталось прежним: Rust artisha-core 0.3.0 через новый C-ABI мост и sing-box 1.14.10. Логика подключения написана заново на C#." Classes="muted" TextWrapping="Wrap" LineHeight="19"/>
                 <UniformGrid Columns="3" Margin="0,5,0,0">
-                  <StackPanel><TextBlock Text="C#" Foreground="#7EDBFF" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="UI и движок"/></StackPanel>
-                  <StackPanel><TextBlock Text="Rust" Foreground="#7EDBFF" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="парсер + конфиг"/></StackPanel>
-                  <StackPanel><TextBlock Text="sing-box" Foreground="#7EDBFF" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="1.14.10"/></StackPanel>
+                  <StackPanel><TextBlock Text="C#" Foreground="{DynamicResource AccentBrush}" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="UI и движок"/></StackPanel>
+                  <StackPanel><TextBlock Text="Rust" Foreground="{DynamicResource AccentBrush}" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="парсер + конфиг"/></StackPanel>
+                  <StackPanel><TextBlock Text="sing-box" Foreground="{DynamicResource AccentBrush}" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="1.14.10"/></StackPanel>
                 </UniformGrid>
               </StackPanel>
             </Border>
@@ -131,12 +132,13 @@
           <Border Classes="card" Padding="18">
             <StackPanel Spacing="8">
               <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Classes="eyebrow" Text="ДОСТУПНЫЕ ПРОФИЛИ"/><TextBlock x:Name="ProfileCountText" Classes="h2" Text="0 профилей" Margin="0,4,0,0"/></StackPanel></Grid>
+              <StackPanel x:Name="CountrySummaryPanel" Spacing="6" IsVisible="False"><TextBlock Classes="eyebrow" Text="СТРАНЫ В ПРОФИЛЯХ"/><WrapPanel x:Name="CountryStrip"/></StackPanel>
               <TextBlock x:Name="NoProfilesText" Classes="muted" Text="Пока нет профилей. Добавьте подписку ниже." Margin="0,8,0,8"/>
               <ListBox x:Name="ProfileList" SelectionChanged="OnProfileListChanged">
                 <ListBox.ItemTemplate><DataTemplate>
                   <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="3,7">
-                    <Border Background="#12304A" CornerRadius="8" Padding="9,5" VerticalAlignment="Center"><TextBlock Text="{Binding ProtocolShort}" Foreground="#79D6FF" FontSize="10.5" FontWeight="SemiBold"/></Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" Foreground="#DCEFFB" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="{Binding Subtitle}" Foreground="#7C9CB4" FontSize="11"/></StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Image Source="{Binding FlagBitmap}" Width="26" Height="17" Stretch="UniformToFill"/><Border Background="#12304A" CornerRadius="8" Padding="9,5" VerticalAlignment="Center"><TextBlock Text="{Binding ProtocolShort}" Foreground="{DynamicResource AccentBrush}" FontSize="10.5" FontWeight="SemiBold"/></Border></StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" Foreground="#DCEFFB" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="{Binding DisplaySubtitle}" Foreground="#7C9CB4" FontSize="11"/></StackPanel>
                     <TextBlock Grid.Column="2" Text="›" Foreground="#4E7894" FontSize="22" VerticalAlignment="Center"/>
                   </Grid>
                 </DataTemplate></ListBox.ItemTemplate>
@@ -185,7 +187,7 @@
           <StackPanel><TextBlock Classes="h1" Text="Ещё"/><TextBlock Classes="muted" Text="О сборке и экспериментальном движке." Margin="0,5,0,0"/></StackPanel>
           <Border Classes="card" Padding="24">
             <StackPanel Spacing="10">
-              <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Classes="eyebrow" Text="ARTISHA CONNECT LAB"/><Border Classes="pill"><TextBlock Text="2.0.0-experimental" Foreground="#FFCB8A" FontSize="10" FontWeight="SemiBold"/></Border></StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Classes="eyebrow" Text="ARTISHA CONNECT LAB"/><Border Classes="pill"><TextBlock Text="2.1.0-experimental" Foreground="#FFCB8A" FontSize="10" FontWeight="SemiBold"/></Border></StackPanel>
               <TextBlock Classes="h1" Text="Новая UI-оболочка, старый проверенный фундамент."/>
               <TextBlock Classes="muted" TextWrapping="Wrap" Text="Экспериментальная ветка на Avalonia UI 11 / .NET 8. Сетевой слой — sing-box 1.14.10, разбор подписок и сборка конфига — Rust artisha-core 0.3.0 через C-ABI. Стабильная версия 1.0.14-beta остаётся на Java Swing."/>
               <WrapPanel Margin="0,8,0,0"><Button Classes="ghost" Content="Релизы на GitHub" Click="OnOpenReleases" Margin="0,0,10,8"/><Button Classes="ghost" Content="Открыть папку данных" Click="OnOpenDataFolder" Margin="0,0,10,8"/></WrapPanel>
@@ -208,6 +210,35 @@
           </Border>
         </StackPanel>
 
+
+        <StackPanel x:Name="PageExperiments" IsVisible="False" Spacing="18">
+          <StackPanel><TextBlock Classes="h1" Text="Экспериментальные функции"/><TextBlock Classes="muted" Text="Цветовая палитра и страны — то, что можно попробовать первым." Margin="0,5,0,0"/></StackPanel>
+          <Border Classes="card" Padding="24">
+            <StackPanel Spacing="14">
+              <TextBlock Classes="eyebrow" Text="ЦВЕТОВАЯ ПАЛИТРА"/>
+              <TextBlock Classes="h2" Text="Акцентный цвет приложения"/>
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Выберите готовый оттенок или введите любой HEX-код — акцент меняется сразу и сохраняется в настройках экспериментальной сборки."/>
+              <WrapPanel x:Name="PaletteWrap" Margin="0,4,0,0"/>
+              <Border Height="1" Background="#17304A"/>
+              <StackPanel Orientation="Horizontal" Spacing="12">
+                <Border x:Name="AccentPreview" Width="54" Height="54" CornerRadius="15" Background="{DynamicResource AccentBrush}" BorderBrush="#E4F7FF" BorderThickness="1"/>
+                <StackPanel VerticalAlignment="Center"><TextBlock x:Name="AccentPreviewText" Text="#3CCBFF" FontSize="18" FontWeight="SemiBold" Foreground="#E9F8FF"/><TextBlock Classes="muted" Text="текущий акцент"/></StackPanel>
+                <TextBox x:Name="ColorHexBox" Width="130" Text="#3CCBFF" VerticalAlignment="Center" Watermark="#RRGGBB"/>
+                <Button Classes="ghost" Content="Применить" Click="OnApplyCustomColor" VerticalAlignment="Center"/>
+                <Button Classes="ghost" Content="Сбросить" Click="OnResetAccent" VerticalAlignment="Center"/>
+              </StackPanel>
+              <TextBlock x:Name="ColorStatusText" Classes="muted" Text="Любой цвет: #RRGGBB"/>
+            </StackPanel>
+          </Border>
+          <Border Classes="card" Padding="24">
+            <StackPanel Spacing="10">
+              <TextBlock Classes="eyebrow" Text="СТРАНЫ И ФЛАГИ"/>
+              <TextBlock Classes="h2" Text="Флаги в ваших профилях"/>
+              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Флаг определяется по названию или городу профиля, а если их нет — по геолокации IP сервера. В сборку встроены флаги 250 стран. Флаги также видны в списке «Локации» и у выбранного профиля."/>
+              <WrapPanel x:Name="ExperimentCountriesWrap" Margin="0,4,0,0"/>
+            </StackPanel>
+          </Border>
+        </StackPanel>
         <StackPanel x:Name="PageLogs" IsVisible="False" Spacing="18">
           <StackPanel><TextBlock Classes="h1" Text="Журнал"/><TextBlock Classes="muted" Text="Последние события нового движка." Margin="0,5,0,0"/></StackPanel>
           <Border Classes="card" Padding="20"><StackPanel Spacing="8"><TextBlock Classes="eyebrow" Text="СОБЫТИЯ"/><TextBlock x:Name="LogsText" Text="Пока пусто" Foreground="#9AB7C9" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" LineHeight="18"/></StackPanel></Border>

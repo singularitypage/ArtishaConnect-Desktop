@@ -58,10 +58,11 @@ public sealed class LabStore
     {
         Data = new AppData();
         Data.Settings.SelectedProfileId = "demo-nl";
+        Data.Settings.AccentColor = "#B172FF";
         var sub = new Subscription { Id = "demo-sub", Title = "Artisha Demo · Netherlands", UpdateIntervalHours = 24, UsedBytes = 36_800_000_000, TotalBytes = 100_000_000_000, ExpiresAt = DateTimeOffset.UtcNow.AddDays(24).ToUnixTimeSeconds() };
-        sub.Profiles.Add(new Profile { Id = "demo-nl", Name = "Amsterdam · Reality", Type = "vless", Server = "ams-01.artisha.example", Port = 443, SubscriptionId = "demo-sub" });
-        sub.Profiles.Add(new Profile { Id = "demo-fi", Name = "Helsinki · Hysteria2", Type = "hysteria2", Server = "hel-01.artisha.example", Port = 8443, SubscriptionId = "demo-sub" });
-        sub.Profiles.Add(new Profile { Id = "demo-de", Name = "Frankfurt · Trojan", Type = "trojan", Server = "fra-01.artisha.example", Port = 443, SubscriptionId = "demo-sub" });
+        sub.Profiles.Add(new Profile { Id = "demo-nl", Name = "Amsterdam · Reality", Type = "vless", Server = "ams-01.artisha.example", Port = 443, SubscriptionId = "demo-sub", CountryCode = "NL" });
+        sub.Profiles.Add(new Profile { Id = "demo-fi", Name = "Helsinki · Hysteria2", Type = "hysteria2", Server = "hel-01.artisha.example", Port = 8443, SubscriptionId = "demo-sub", CountryCode = "FI" });
+        sub.Profiles.Add(new Profile { Id = "demo-de", Name = "Frankfurt · Trojan", Type = "trojan", Server = "fra-01.artisha.example", Port = 443, SubscriptionId = "demo-sub", CountryCode = "DE" });
         Data.Subscriptions.Add(sub);
     }
 

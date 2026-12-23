@@ -12,7 +12,11 @@ public sealed class Profile
     public int Port { get; set; }
     public string SubscriptionId { get; set; } = "";
     public JsonObject Outbound { get; set; } = new();
+    public string CountryCode { get; set; } = "";
 
+    [JsonIgnore] public string CountryName => CountryCatalog.NameFor(CountryCode);
+    [JsonIgnore] public Avalonia.Media.Imaging.Bitmap? FlagBitmap => CountryCatalog.FlagFor(CountryCode);
+    [JsonIgnore] public string DisplaySubtitle => (string.IsNullOrWhiteSpace(CountryName) ? "" : CountryName + " · ") + Subtitle;
     [JsonIgnore] public string ProtocolShort => Type.ToLowerInvariant() switch
     {
         "vless" => "VLESS", "vmess" => "VMESS", "trojan" => "TROJ", "hysteria2" => "HY2",
@@ -65,6 +69,7 @@ public sealed class LabSettings
     public bool ShowMemoryUsage { get; set; }
     public string ConnectionMode { get; set; } = "PROXY";
     public Dictionary<string,string> ProcessRules { get; set; } = new();
+    public string AccentColor { get; set; } = "#3CCBFF";
     public string ThemeMode { get; set; } = "DARK";
     public bool ExperimentalDesign { get; set; }
     public bool NewYearTheme { get; set; } = true;
