@@ -431,7 +431,8 @@ public final class RootView extends JPanel {
         Ui.text(g, " Connect", 78 + aw, 24, Theme.extrabold(18), Theme.ACCENT_SECONDARY);
         float titleW = aw + Ui.width(g, " Connect", Theme.extrabold(18));
         float topBetaW = Ui.width(g, "Beta", Theme.bold(10)) + 22;
-        Ui.pill(g, "Beta", 78 + (titleW - topBetaW) / 2f, 57, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
+        // Right-align the pill under the cyan «Connect» word, flush with the title's right edge.
+        Ui.pill(g, "Beta", 78 + titleW - topBetaW, 57, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
         Ui.text(g, "DESKTOP  ·  WINDOWS", 78, 69, Theme.semibold(8.5f), Theme.TEXT_TERTIARY);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 94, SIDEBAR_W - 22, 94);
         Ui.text(g, "НАВИГАЦИЯ", 26, 111, Theme.semibold(9), Theme.TEXT_TERTIARY);
