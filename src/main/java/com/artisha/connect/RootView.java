@@ -96,6 +96,7 @@ public final class RootView extends JPanel {
     private JFrameHost host; // optional callback bridge for dialog / exit / tray
     private Updater updater;
     private Updater.Phase lastUpdatePhase = Updater.Phase.IDLE;
+    private boolean updateCardOnScreen = false;
     private final List<String> activeProcesses = new ArrayList<>();
     private volatile boolean processesScanning = false;
     private volatile long processesRefreshedAt = 0L;
@@ -237,7 +238,7 @@ public final class RootView extends JPanel {
                 toast("Доступно обновление ПК " + (m == null ? "" : m.versionName) + " · подробнее в «Ещё»", false);
             }
             if (p == Updater.Phase.READY_TO_INSTALL && lastUpdatePhase != Updater.Phase.READY_TO_INSTALL) {
-                toast("Обновление скачано и проверено. Нажмите «Перезагрузиться и установить».", false);
+                toast("Обновление скачано и проверено. Нажмите «Установить и перезапустить».", false);
             }
             lastUpdatePhase = p;
             repaint();
@@ -374,6 +375,7 @@ public final class RootView extends JPanel {
         paintBackdrop(g);
         Graphics2D content = (Graphics2D) g.create();
         content.clipRect(SIDEBAR_W, 0, getWidth() - SIDEBAR_W, getHeight());
+        updateCardOnScreen = false;
         try {
             switch (page) {
                 case HOME: paintHome(content); break;
@@ -1423,6 +1425,7 @@ public final class RootView extends JPanel {
         }
         Ui.fillRound(g, x, y, w, h, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, y, w, h, 26, Theme.OUTLINE_SOFT, 1f);
+        updateCardOnScreen = y + h > 100 && y < getHeight() - 24;
         paintSectionLabel(g, "ОБНОВЛЕНИЯ ПК · OTA", x + 2, y);
         if (m != null && p != Updater.Phase.UP_TO_DATE) {
             Ui.pill(g, p == Updater.Phase.READY_TO_INSTALL ? "ГОТОВО" : p == Updater.Phase.DOWNLOADING ? "ЗАГРУЗКА" : p == Updater.Phase.ERROR ? "ОШИБКА" : "ДОСТУПНО", x + w - 128, y + 24, Theme.bold(9), p == Updater.Phase.ERROR ? Theme.DANGER : p == Updater.Phase.READY_TO_INSTALL ? Theme.CONNECTED : Theme.ACCENT_SECONDARY, Theme.alpha(p == Updater.Phase.ERROR ? Theme.DANGER : p == Updater.Phase.READY_TO_INSTALL ? Theme.CONNECTED : Theme.ACCENT, 0.15f));
@@ -1451,14 +1454,14 @@ public final class RootView extends JPanel {
                 Ui.fillRound(g, x + 20, y + 122, w - 40, 6, 3, Theme.SURFACE_HIGH);
                 Shape old = g.getClip(); g.clip(Ui.roundRect(x + 20, y + 122, w - 40, 6, 3)); g.setPaint(new GradientPaint(x + 20, y, Theme.ACCENT_SECONDARY, x + w - 20, y, Theme.ACCENT)); g.fillRect(x + 20, y + 122, (int) ((w - 40) * frac), 6); g.setClip(old);
             } else {
-                Ui.text(g, "Установщик скачан и проверен по SHA-256. Нажмите «Перезагрузиться и установить».", x + 20, y + 94, Theme.regular(10.8f), Theme.TEXT_SECONDARY);
-                int bw = 280, bx = x + 18, by = y + h - 54;
-                boolean hov = isHover(bx, by, bw, 38);
-                Ui.fillRoundGradient(g, bx, by, bw, 38, 13, hov ? new Color(66, 224, 184) : new Color(60, 203, 157), new Color(40, 160, 135));
-                Ui.icon(g, "refresh", bx + 14, by + 11, 16, Color.WHITE, 1.8f);
-                Ui.text(g, "Перезагрузиться и установить", bx + 39, by + 10, Theme.semibold(11.7f), Color.WHITE);
-                addScrolledHotspot(bx, by, bw, 38, this::updateAction);
-                Ui.text(g, "Приложение закроется само; установщик завершит обновление и запустит новую версию.", x + 20, y + 118, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+                Ui.text(g, "Установщик скачан и проверен по SHA-256.", x + 20, y + 94, Theme.regular(10.8f), Theme.TEXT_SECONDARY);
+                int bw = 232, bx = x + 18, by = y + h - 50;
+                boolean hov = isHover(bx, by, bw, 34);
+                Ui.fillRound(g, bx, by, bw, 34, 11, hov ? Theme.alpha(Theme.CONNECTED, 0.18f) : Theme.alpha(Theme.CONNECTED, 0.08f));
+                Ui.strokeRound(g, bx, by, bw, 34, 11, Theme.alpha(Theme.CONNECTED, 0.46f), 1f);
+                Ui.textCentered(g, "Установить и перезапустить", bx + bw / 2f, by + 9, Theme.semibold(10.8f), Theme.CONNECTED);
+                addScrolledHotspot(bx, by, bw, 34, this::updateAction);
+                Ui.text(g, "Приложение закроется само, установщик запустит новую версию.", x + 20, y + 118, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
             }
         } else if (p == Updater.Phase.CHECKING) {
             Ui.icon(g, "refresh", x + 18, y + 43, 22, Theme.ACCENT_SECONDARY, 1.8f);
@@ -1499,6 +1502,9 @@ public final class RootView extends JPanel {
      */
     private void paintUpdateStatusBar(Graphics2D g) {
         if (!isUpdateBannerActive() || updater == null) return;
+        // On «Ещё» the full OTA card already shows the same progress. Do not duplicate it
+        // with the floating strip while that card is on screen; it returns when scrolled away.
+        if (page == Page.MORE) return;
         Updater.Phase p = updater.phase();
         Updater.Manifest m = updater.manifest();
         int w = getWidth(), h = getHeight();
@@ -1527,11 +1533,11 @@ public final class RootView extends JPanel {
             Ui.text(g, detail, barX + 50, barY + 29, Theme.regular(10.3f), Theme.TEXT_SECONDARY);
         }
         if (ready) {
-            int rbw = 234, rbh = 34, rbx = barX + barW - 18 - rbw, rby = barY + 13;
+            int rbw = 214, rbh = 32, rbx = barX + barW - 18 - rbw, rby = barY + 13;
             boolean hover = isHover(rbx, rby, rbw, rbh);
-            Ui.fillRoundGradient(g, rbx, rby, rbw, rbh, 12, hover ? new Color(72, 235, 193) : new Color(60, 203, 157), hover ? new Color(48, 185, 153) : new Color(40, 160, 135));
-            Ui.icon(g, "refresh", rbx + 14, rby + 9, 16, Color.WHITE, 1.8f);
-            Ui.text(g, "Перезагрузиться и установить", rbx + 39, rby + 8, Theme.semibold(11.2f), Color.WHITE);
+            Ui.fillRound(g, rbx, rby, rbw, rbh, 10, hover ? Theme.alpha(Theme.CONNECTED, 0.18f) : Theme.alpha(Theme.CONNECTED, 0.08f));
+            Ui.strokeRound(g, rbx, rby, rbw, rbh, 10, Theme.alpha(Theme.CONNECTED, 0.46f), 1f);
+            Ui.textCentered(g, "Установить и перезапустить", rbx + rbw / 2f, rby + 8, Theme.semibold(10.6f), Theme.CONNECTED);
             addHotspot(rbx, rby, rbw, rbh, this::beginInstall);
         } else {
             String percentText = percent + "%";

@@ -1,0 +1,12 @@
+[package]
+name = "artisha-ffi"
+version = "2.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+artisha-core = { path = "../../../rust-core/crates/artisha-core" }
+serde_json = "1.0"

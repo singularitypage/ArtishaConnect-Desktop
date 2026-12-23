@@ -4,8 +4,8 @@ package com.artisha.connect;
 public final class AppInfo {
     private AppInfo() {}
 
-    public static final String VERSION_NAME = "1.0.13-beta";
-    public static final int VERSION_CODE = 14;
+    public static final String VERSION_NAME = "1.0.14-beta";
+    public static final int VERSION_CODE = 15;
     public static final String DISPLAY_NAME = "Artisha Connect";
     public static final String CHANNEL = "Beta";
     public static final String REPO = "singularitypage/ArtishaConnect-Desktop";

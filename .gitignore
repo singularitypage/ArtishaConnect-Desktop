@@ -5,3 +5,10 @@ resources/bin/wintun.dll
 resources/native/*.dll
 *.log
 tools/EngineSmoke.class
+
+# Avalonia experimental build artifacts
+experimental/avalonia/bin/
+experimental/avalonia/obj/
+experimental/avalonia/native/target/
+experimental/avalonia/dist/
+experimental/avalonia/.vs/

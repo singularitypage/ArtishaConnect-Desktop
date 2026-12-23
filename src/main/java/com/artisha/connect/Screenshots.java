@@ -58,7 +58,7 @@ public final class Screenshots {
         render(view, outDir.resolve("09-home-disconnected.png"));
         Updater updater = new Updater(store);
         Updater.Manifest update = new Updater.Manifest();
-        update.versionName = "1.0.14-beta"; update.versionCode = 15; update.sizeBytes = 78_193_664L;
+        update.versionName = "1.0.15-beta"; update.versionCode = 16; update.sizeBytes = 78_193_664L;
         update.notes = "Статус-бар загрузки обновлений и автоматическая установка с перезапуском.";
         view.setUpdater(updater);
         view.setPage(RootView.Page.MORE);
