@@ -7,7 +7,13 @@
     <LangVersion>latest</LangVersion>
     <AssemblyName>ArtishaConnectLab</AssemblyName>
     <RootNamespace>ArtishaConnectLab</RootNamespace>
-    <VersionPrefix>2.1.0</VersionPrefix>
+    <Company>Artisha Studio</Company>
+    <Product>Artisha Connect</Product>
+    <AssemblyTitle>Artisha Connect</AssemblyTitle>
+    <Description>Artisha Connect — десктопный VPN-клиент для Windows</Description>
+    <Copyright>© 2026 Artisha Studio</Copyright>
+    <Authors>Artisha Studio</Authors>
+    <VersionPrefix>2.2.0</VersionPrefix>
     <VersionSuffix>experimental</VersionSuffix>
     <ApplicationIcon>..\..\resources\app.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>

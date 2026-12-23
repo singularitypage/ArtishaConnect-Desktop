@@ -14,6 +14,11 @@ using System.Text;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+[assembly: AssemblyTitle("Artisha Connect Setup")]
+[assembly: AssemblyProduct("Artisha Connect")]
+[assembly: AssemblyCompany("Artisha Studio")]
+[assembly: AssemblyCopyright("© 2026 Artisha Studio")]
+
 namespace ArtishaInstall {
     static class Program {
         const string AppName = "Artisha Connect";
@@ -517,7 +522,7 @@ namespace ArtishaInstall {
             ps.Append("$size=[int]((Get-ChildItem " + Ps(target) + " -Recurse -File | Measure-Object Length -Sum).Sum / 1024)\n");
             ps.Append("Set-ItemProperty -Path $key -Name DisplayName -Value " + Ps(AppName + " " + version) + "\n");
             ps.Append("Set-ItemProperty -Path $key -Name DisplayVersion -Value " + Ps(version) + "\n");
-            ps.Append("Set-ItemProperty -Path $key -Name Publisher -Value 'Artisha'\n");
+            ps.Append("Set-ItemProperty -Path $key -Name Publisher -Value 'Artisha Studio'\n");
             ps.Append("Set-ItemProperty -Path $key -Name InstallLocation -Value " + Ps(target) + "\n");
             ps.Append("Set-ItemProperty -Path $key -Name DisplayIcon -Value " + Ps(icon + ",0") + "\n");
             ps.Append("Set-ItemProperty -Path $key -Name UninstallString -Value " + Ps("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(target, "uninstall.ps1") + "\"") + "\n");

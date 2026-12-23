@@ -4,6 +4,10 @@
 using System;
 using System.Diagnostics;
 
+using System.Reflection;
+[assembly: AssemblyCompany("Artisha Studio")]
+[assembly: AssemblyProduct("Artisha Connect")]
+[assembly: AssemblyTitle("Artisha Connect Memory Probe")]
 static class MemoryProbe {
     static int Main(string[] args) {
         long workingSet = 0, privateBytes = 0;

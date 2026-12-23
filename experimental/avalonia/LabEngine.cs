@@ -24,8 +24,8 @@ public sealed class LabEngine
     private readonly object _recentGate = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(2) };
 
-    public const int MixedPort = 2081;
-    public const int ClashPort = 19100;
+    public const int MixedPort = 2080;
+    public const int ClashPort = 19099;
     public LabEngineState State { get; private set; } = LabEngineState.Disconnected;
     public string Error { get; private set; } = "";
     public DateTime ConnectedAt { get; private set; }
@@ -59,9 +59,9 @@ public sealed class LabEngine
         return Postprocess(raw, _store.Data.Settings, tun);
     }
 
-    public void SetDemoState(LabEngineState state, long downTotal, long upTotal, DateTime connectedAt)
+    public void SetDemoState(LabEngineState state, long downTotal, long upTotal, DateTime connectedAt, long downloadSpeed = 0, long uploadSpeed = 0)
     {
-        State = state; DownloadTotal = downTotal; UploadTotal = upTotal; ConnectedAt = connectedAt; Notify();
+        State = state; DownloadTotal = downTotal; UploadTotal = upTotal; ConnectedAt = connectedAt; DownloadSpeed = downloadSpeed; UploadSpeed = uploadSpeed; Notify();
     }
 
     public void Toggle()

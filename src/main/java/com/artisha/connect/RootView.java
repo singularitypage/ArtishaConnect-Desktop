@@ -236,6 +236,7 @@ public final class RootView extends JPanel {
             if (p == Updater.Phase.AVAILABLE && lastUpdatePhase != Updater.Phase.AVAILABLE) {
                 Updater.Manifest m = updater.manifest();
                 toast("Доступно обновление ПК " + (m == null ? "" : m.versionName) + " · подробнее в «Ещё»", false);
+                if (Experimental.isAvaloniaEnabled()) updater.downloadAsync();
             }
             if (p == Updater.Phase.READY_TO_INSTALL && lastUpdatePhase != Updater.Phase.READY_TO_INSTALL) {
                 toast("Обновление скачано и проверено. Нажмите «Установить и перезапустить».", false);
@@ -491,7 +492,7 @@ public final class RootView extends JPanel {
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, bottom - 16, SIDEBAR_W - 22, bottom - 16);
         // All bottom footer lines share the same left edge.
         Ui.text(g, "Artisha Connect " + AppInfo.VERSION_NAME + " · ПК", 26, bottom - 4, Theme.medium(10.2f), Theme.TEXT_SECONDARY);
-        Ui.text(g, "GPL-3.0 · © 2026 Artisha", 26, bottom + 14, Theme.regular(9.3f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "GPL-3.0 · © 2026 Artisha Studio", 26, bottom + 14, Theme.regular(9.3f), Theme.TEXT_TERTIARY);
     }
 
     private boolean snowActive() {
@@ -1388,8 +1389,23 @@ public final class RootView extends JPanel {
         int bottom = paintUpdateCard(g, x, uy, cw);
         Ui.text(g, "Artisha Connect для Windows · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 23.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
         bottom += 24;
+        int exY = bottom + 18;
+        Ui.fillRound(g, x, exY, cw, 108, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, exY, cw, 108, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ЭКСПЕРИМЕНТАЛЬНЫЕ ФУНКЦИИ", x + 2, exY);
+        paintToggleRow(g, x + 18, exY + 36, cw - 36, "Avalonia-версия (экспериментальная)", "Новый движок Avalonia 11 / .NET 8 · включение загрузит сборку экспериментального канала", Experimental.isAvaloniaEnabled(), true, this::toggleExperimentalAvalonia);
+        bottom = exY + 108 + 16;
         maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.MORE, clamp(sc, 0, maxPageScroll));
+    }
+
+    private void toggleExperimentalAvalonia() {
+        boolean on = !Experimental.isAvaloniaEnabled();
+        Experimental.setAvaloniaEnabled(on);
+        store.save();
+        toast(on ? "Экспериментальные функции включены · ищу сборку Avalonia" : "Экспериментальные функции выключены", false);
+        if (updater != null) { updater.checkAsync(true); }
+        repaint();
     }
 
     private void updateAction() {

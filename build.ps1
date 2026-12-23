@@ -53,7 +53,7 @@ if ($Package) {
     $ico = Join-Path $Resources 'app.ico'
     $packageInfo = Get-Content (Join-Path $Src 'com\artisha\connect\AppInfo.java') -Raw
     $packageVer = ([regex]::Match($packageInfo, 'VERSION_NAME\s*=\s*"([^"]+)"').Groups[1].Value -split '-')[0]
-    $args = @('--type','app-image','--name','Artisha Connect','--input',$AppDir,'--main-jar','ArtishaConnect.jar','--main-class','com.artisha.connect.Main','--app-version',$packageVer,'--vendor','Artisha','--dest',$Dist,'--java-options','-Dfile.encoding=UTF-8','--java-options','-Xmx512m')
+    $args = @('--type','app-image','--name','Artisha Connect','--input',$AppDir,'--main-jar','ArtishaConnect.jar','--main-class','com.artisha.connect.Main','--app-version',$packageVer,'--vendor','Artisha Studio','--dest',$Dist,'--java-options','-Dfile.encoding=UTF-8','--java-options','-Xmx512m')
     if (Test-Path $ico) { $args += @('--icon', $ico) }
     & $Jpackage @args
     if ($LASTEXITCODE -ne 0) { throw 'jpackage failed' }

@@ -13,6 +13,7 @@ public partial class App : Application
         {
             var args = Environment.GetCommandLineArgs();
             var store = LabStore.OpenDefault(args.Contains("--demo"));
+            ThemeManager.Apply(store.Data.Settings.ThemeMode, store.Data.Settings.ExperimentalDesign);
             var window = new MainWindow(store);
             desktop.MainWindow = window;
             desktop.Exit += (_, _) => window.Shutdown();

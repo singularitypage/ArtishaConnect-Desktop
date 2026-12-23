@@ -57,13 +57,25 @@ public sealed class LabStore
     private void LoadDemo()
     {
         Data = new AppData();
-        Data.Settings.SelectedProfileId = "demo-nl";
-        Data.Settings.AccentColor = "#B172FF";
-        var sub = new Subscription { Id = "demo-sub", Title = "Artisha Demo · Netherlands", UpdateIntervalHours = 24, UsedBytes = 36_800_000_000, TotalBytes = 100_000_000_000, ExpiresAt = DateTimeOffset.UtcNow.AddDays(24).ToUnixTimeSeconds() };
-        sub.Profiles.Add(new Profile { Id = "demo-nl", Name = "Amsterdam · Reality", Type = "vless", Server = "ams-01.artisha.example", Port = 443, SubscriptionId = "demo-sub", CountryCode = "NL" });
-        sub.Profiles.Add(new Profile { Id = "demo-fi", Name = "Helsinki · Hysteria2", Type = "hysteria2", Server = "hel-01.artisha.example", Port = 8443, SubscriptionId = "demo-sub", CountryCode = "FI" });
-        sub.Profiles.Add(new Profile { Id = "demo-de", Name = "Frankfurt · Trojan", Type = "trojan", Server = "fra-01.artisha.example", Port = 443, SubscriptionId = "demo-sub", CountryCode = "DE" });
+        var s = Data.Settings;
+        s.SelectedProfileId = "demo-vless"; s.RoutingMode = "SMART"; s.BypassRu = true; s.BlockAds = true; s.AutoSelectServer = false;
+        var sub = new Subscription { Id = "demo-sub", Title = "ARTISHA-01", Url = "https://artishavpn.hopto.org/sub/demo-secret-token", UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), IsLocal = false, UsedBytes = 35_000_000_000, TotalBytes = 100_000_000_000, ExpiresAt = DateTimeOffset.UtcNow.AddDays(9).ToUnixTimeSeconds(), UpdateIntervalHours = 12 };
+        sub.Profiles.Add(DemoProfile("demo-vless", "Протокол VLESS v1", "vless", 9443, true, true));
+        sub.Profiles.Add(DemoProfile("demo-hy2", "Протокол Hysteria2 v1", "hysteria2", 447, true, false));
+        sub.Profiles.Add(DemoProfile("demo-tuic", "Протокол TUIC v1", "tuic", 446, true, false));
+        sub.Profiles.Add(DemoProfile("demo-vmess", "Протокол VLESS v2", "vless", 7443, true, false));
+        sub.Profiles.Add(DemoProfile("demo-trojan", "ОБХОД № 1 [БЕТА]", "trojan", 8443, true, false));
         Data.Subscriptions.Add(sub);
+        Log("sing-box: rule-set geosite-ru loaded");
+        Log("Конфигурация собрана Rust-ядром; системный прокси → 127.0.0.1:2080");
+        Log("Соединение: Протокол VLESS v1 · vless · artishavpn.hopto.org:9443");
+    }
+
+    private static Profile DemoProfile(string id, string name, string type, int port, bool tls, bool reality)
+    {
+        var o = new System.Text.Json.Nodes.JsonObject { ["type"] = type, ["tag"] = id, ["server"] = "artishavpn.hopto.org", ["server_port"] = port };
+        if (tls) o["tls"] = new System.Text.Json.Nodes.JsonObject { ["enabled"] = true, ["reality"] = new System.Text.Json.Nodes.JsonObject { ["enabled"] = reality } };
+        return new Profile { Id = id, Name = name, Type = type, Server = "artishavpn.hopto.org", Port = port, SubscriptionId = "demo-sub", Outbound = o };
     }
 
     public void Save()

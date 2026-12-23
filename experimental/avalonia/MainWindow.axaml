@@ -1,249 +1,404 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="ArtishaConnectLab.MainWindow"
-        Width="1240" Height="830" MinWidth="1060" MinHeight="700"
-        WindowStartupLocation="CenterScreen" Background="#07111F"
-        SystemDecorations="None" Title="Artisha Connect · Avalonia Lab">
+        Width="1240" Height="860" MinWidth="1100" MinHeight="740"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource BackdropBrush}"
+        SystemDecorations="None" Title="Artisha Connect 1.0.15-beta">
+  <Window.Resources>
+    <FontFamily x:Key="Manrope">avares://ArtishaConnectLab/Assets/Fonts#Manrope</FontFamily>
+  </Window.Resources>
   <Window.Styles>
-    <Style Selector="TextBlock.eyebrow"><Setter Property="Foreground" Value="{DynamicResource AccentSoftBrush}"/><Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="LetterSpacing" Value="1.1"/></Style>
-    <Style Selector="TextBlock.h1"><Setter Property="Foreground" Value="#EAF7FF"/><Setter Property="FontSize" Value="30"/><Setter Property="FontWeight" Value="Bold"/></Style>
-    <Style Selector="TextBlock.h2"><Setter Property="Foreground" Value="#EAF7FF"/><Setter Property="FontSize" Value="19"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="#85A5BC"/><Setter Property="FontSize" Value="12"/></Style>
-    <Style Selector="Border.card"><Setter Property="Background" Value="#0C1C2E"/><Setter Property="BorderBrush" Value="#1A3852"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="18"/></Style>
-    <Style Selector="Border.pill"><Setter Property="Background" Value="#102B43"/><Setter Property="BorderBrush" Value="#1E5071"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="9,4"/></Style>
-    <Style Selector="Button.nav"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#9BB8CE"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="14,12"/><Setter Property="CornerRadius" Value="12"/><Setter Property="FontSize" Value="14"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
-    <Style Selector="Button.nav:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#10263A"/><Setter Property="Foreground" Value="#EAF7FF"/></Style>
-    <Style Selector="Button.nav.active"><Setter Property="Background" Value="{DynamicResource NavActiveBrush}"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style Selector="Button.primary"><Setter Property="Background" Value="{DynamicResource AccentBrush}"/><Setter Property="Foreground" Value="{DynamicResource AccentOnBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="CornerRadius" Value="13"/><Setter Property="Padding" Value="20,12"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
-    <Style Selector="Button.primary:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource AccentHoverBrush}"/></Style>
-    <Style Selector="Button.ghost"><Setter Property="Background" Value="#10283D"/><Setter Property="Foreground" Value="#C6E8FA"/><Setter Property="BorderBrush" Value="#234A66"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="11"/><Setter Property="Padding" Value="16,10"/></Style>
-    <Style Selector="Button.win"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#99B8CE"/><Setter Property="BorderThickness" Value="0"/><Setter Property="FontSize" Value="16"/><Setter Property="Padding" Value="13,7"/><Setter Property="CornerRadius" Value="6"/></Style>
-    <Style Selector="Button.win:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="#1A344B"/></Style>
-    <Style Selector="Button.link"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="FontSize" Value="12"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
-    <Style Selector="ListBox"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/></Style>
-    <Style Selector="ListBoxItem"><Setter Property="CornerRadius" Value="12"/><Setter Property="Padding" Value="6"/></Style>
-    <Style Selector="ListBoxItem:selected /template/ ContentPresenter"><Setter Property="Background" Value="#123449"/></Style>
-    <Style Selector="ComboBox"><Setter Property="Background" Value="#10283D"/><Setter Property="BorderBrush" Value="#234A66"/><Setter Property="Foreground" Value="#E1F4FF"/></Style>
-    <Style Selector="TextBox"><Setter Property="Background" Value="#081829"/><Setter Property="BorderBrush" Value="#1E4260"/><Setter Property="Foreground" Value="#DDF2FF"/></Style>
-    <Style Selector="ToggleSwitch"><Setter Property="OnContent" Value=""/><Setter Property="OffContent" Value=""/></Style>
+    <Style Selector="TextBlock"><Setter Property="FontFamily" Value="{StaticResource Manrope}"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
+    <Style Selector="TextBlock.eyebrow"><Setter Property="Foreground" Value="{DynamicResource TEXT_TERTIARY}"/><Setter Property="FontSize" Value="9.2"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="LetterSpacing" Value="0.9"/></Style>
+    <Style Selector="TextBlock.h1"><Setter Property="Foreground" Value="{DynamicResource TEXT_PRIMARY}"/><Setter Property="FontSize" Value="29"/><Setter Property="FontWeight" Value="ExtraBold"/></Style>
+    <Style Selector="TextBlock.sub"><Setter Property="Foreground" Value="{DynamicResource TEXT_SECONDARY}"/><Setter Property="FontSize" Value="12.3"/></Style>
+    <Style Selector="TextBlock.h2"><Setter Property="Foreground" Value="{DynamicResource TEXT_PRIMARY}"/><Setter Property="FontSize" Value="15"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="TextBlock.title"><Setter Property="Foreground" Value="{DynamicResource TEXT_PRIMARY}"/><Setter Property="FontSize" Value="12.8"/><Setter Property="FontWeight" Value="SemiBold" /></Style>
+    <Style Selector="TextBlock.muted"><Setter Property="Foreground" Value="{DynamicResource TEXT_TERTIARY}"/><Setter Property="FontSize" Value="10.3"/></Style>
+    <Style Selector="Border.card"><Setter Property="Background" Value="{DynamicResource SURFACE}"/><Setter Property="BorderBrush" Value="{DynamicResource OUTLINE_SOFT}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="22"/></Style>
+    <Style Selector="Border.line"><Setter Property="Background" Value="{DynamicResource OUTLINE_SOFT}"/><Setter Property="Height" Value="1"/></Style>
+    <Style Selector="Button"><Setter Property="FontFamily" Value="{StaticResource Manrope}"/><Setter Property="Cursor" Value="Hand"/></Style>
+    <Style Selector="Button.nav"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource TEXT_SECONDARY}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="16,0"/><Setter Property="Height" Value="46"/><Setter Property="CornerRadius" Value="15"/><Setter Property="FontSize" Value="13.5"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Left"/></Style>
+    <Style Selector="Button.nav:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource SURFACE_HIGH}"/><Setter Property="Foreground" Value="{DynamicResource TEXT_PRIMARY}"/></Style>
+    <Style Selector="Button.nav.active"><Setter Property="Background" Value="{DynamicResource ACCENT_SOFT}"/><Setter Property="Foreground" Value="{DynamicResource TEXT_PRIMARY}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="Button.pillbutton"><Setter Property="Background" Value="{DynamicResource ACCENT_SOFT}"/><Setter Property="Foreground" Value="{DynamicResource ACCENT_SECONDARY}"/><Setter Property="BorderBrush" Value="{DynamicResource OUTLINE}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="13"/><Setter Property="Padding" Value="13,7"/><Setter Property="FontSize" Value="11.5"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="Button.pillbutton:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource SURFACE_HIGH}"/></Style>
+    <Style Selector="Button.ghost"><Setter Property="Background" Value="{DynamicResource SURFACE_ELEVATED}"/><Setter Property="Foreground" Value="{DynamicResource TEXT_SECONDARY}"/><Setter Property="BorderBrush" Value="{DynamicResource OUTLINE_SOFT}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="11"/><Setter Property="Padding" Value="14,8"/><Setter Property="FontSize" Value="10.5"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+    <Style Selector="Button.segment"><Setter Property="Background" Value="{DynamicResource SURFACE_ELEVATED}"/><Setter Property="Foreground" Value="{DynamicResource TEXT_SECONDARY}"/><Setter Property="BorderBrush" Value="{DynamicResource OUTLINE_SOFT}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="13"/><Setter Property="Padding" Value="16,9"/><Setter Property="FontSize" Value="11.4"/><Setter Property="FontWeight" Value="Medium"/></Style>
+    <Style Selector="Button.segment.active"><Setter Property="Background" Value="{DynamicResource ACCENT_SOFT}"/><Setter Property="Foreground" Value="{DynamicResource TEXT_PRIMARY}"/><Setter Property="BorderBrush" Value="{DynamicResource ACCENT}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="Button.win"><Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="{DynamicResource WINDOW_GLYPH}"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Width" Value="32"/><Setter Property="Height" Value="28"/><Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="10"/><Setter Property="FontSize" Value="15"/></Style>
+    <Style Selector="Button.win:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource ACCENT_SOFT}"/><Setter Property="Foreground" Value="White"/></Style>
+    <Style Selector="Button.wincl:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource WINDOW_CLOSE_HOVER}"/><Setter Property="Foreground" Value="White"/></Style>
+    <Style Selector="Button.linkrow"><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="CornerRadius" Value="14"/></Style>
+    <Style Selector="Button.linkrow:pointerover /template/ ContentPresenter"><Setter Property="Background" Value="{DynamicResource SURFACE_HIGH}"/></Style>
+    <Style Selector="TextBox"><Setter Property="Background" Value="{DynamicResource BG_DEEP}"/><Setter Property="Foreground" Value="{DynamicResource TEXT_PRIMARY}"/><Setter Property="BorderBrush" Value="{DynamicResource OUTLINE}"/><Setter Property="FontFamily" Value="{StaticResource Manrope}"/></Style>
+    <Style Selector="ToggleSwitch"><Setter Property="OnContent" Value=""/><Setter Property="OffContent" Value=""/><Setter Property="FontFamily" Value="{StaticResource Manrope}"/></Style>
   </Window.Styles>
-  <Grid ColumnDefinitions="236,*" RowDefinitions="46,*">
-    <Border Grid.RowSpan="2" Background="#081522" BorderBrush="#18364E" BorderThickness="0,0,1,0">
-      <Grid Margin="18,20,18,14" RowDefinitions="Auto,*,Auto">
-        <StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="11">
-            <Border Width="42" Height="42" CornerRadius="12" Background="#1857FF"><Image Source="avares://ArtishaConnectLab/Assets/app-icon.png" Width="42" Height="42"/></Border>
-            <StackPanel VerticalAlignment="Center"><TextBlock Text="Artisha" FontSize="18" FontWeight="Bold" Foreground="#EAF7FF"/><TextBlock Text="CONNECT LAB" FontSize="9.5" FontWeight="SemiBold" Foreground="#69C8EE" LetterSpacing="1.3"/></StackPanel>
-          </StackPanel>
-          <Border Classes="pill" HorizontalAlignment="Left" Margin="0,15,0,0"><TextBlock Text="EXPERIMENTAL · AVALONIA" FontSize="9" FontWeight="SemiBold" Foreground="#FFCB8A"/></Border>
-          <StackPanel Margin="0,24,0,0" Spacing="5">
+  <Grid x:Name="RootShell" PointerPressed="OnTitleBarPressed">
+    <Grid ColumnDefinitions="236,*">
+      <!-- SIDEBAR -->
+      <Border Grid.Column="0" Background="{DynamicResource SidebarBrush}" BorderBrush="{DynamicResource OUTLINE_SOFT}" BorderThickness="0,0,1,0">
+        <Grid Margin="16,26,16,20" RowDefinitions="Auto,Auto,*,Auto">
+          <StackPanel Grid.Row="0">
+            <Grid ColumnDefinitions="52,*" Margin="6,0,0,0">
+              <Border Width="46" Height="46" CornerRadius="12" ClipToBounds="True"><Image Source="avares://ArtishaConnectLab/Assets/app-icon.png" Width="46" Height="46"/></Border>
+              <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,0,0">
+                <TextBlock FontSize="18" FontWeight="ExtraBold" TextTrimming="None" Foreground="{DynamicResource TEXT_PRIMARY}"><Run Text="Artisha"/><Run Text=" Connect" Foreground="{DynamicResource ACCENT_SECONDARY}"/></TextBlock>
+                <Border Background="{DynamicResource WARNING_SOFT}" CornerRadius="11" Padding="8,3" HorizontalAlignment="Right" Margin="0,1,0,0"><TextBlock Text="Beta" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource WARNING}"/></Border>
+                <TextBlock Text="DESKTOP  ·  WINDOWS" FontSize="8.5" FontWeight="SemiBold" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,1,0,0"/>
+              </StackPanel>
+            </Grid>
+            <Border Classes="line" Margin="6,18,6,0"/>
+            <TextBlock Text="НАВИГАЦИЯ" Classes="eyebrow" Margin="10,16,0,9"/>
             <Button x:Name="NavHome" Classes="nav" Content="⌂   Главная" Click="OnNavHome"/>
             <Button x:Name="NavLocations" Classes="nav" Content="◎   Локации" Click="OnNavLocations"/>
-            <Button x:Name="NavProtection" Classes="nav" Content="◇   Защита" Click="OnNavProtection"/>
+            <Button x:Name="NavProtection" Classes="nav" Content="♢   Защита" Click="OnNavProtection"/>
+            <Button x:Name="NavProcesses" Classes="nav" Content="▦   Процессы" Click="OnNavProcesses"/>
             <Button x:Name="NavMore" Classes="nav" Content="⋯   Ещё" Click="OnNavMore"/>
-            <Button x:Name="NavLabs" Classes="nav" Content="✦   Экспериментальные" Click="OnNavLabs"/>
-            <Button x:Name="NavLogs" Classes="nav" Content="≡   Журнал" Click="OnNavLogs"/>
           </StackPanel>
-        </StackPanel>
-        <StackPanel Grid.Row="2" Spacing="10">
-          <Border Background="#0C2032" BorderBrush="#1B405D" BorderThickness="1" CornerRadius="14" Padding="13,11">
-            <StackPanel>
-              <StackPanel Orientation="Horizontal" Spacing="7"><Border x:Name="SidebarDot" Width="8" Height="8" CornerRadius="4" Background="#69859C" VerticalAlignment="Center"/><TextBlock x:Name="SidebarStateText" Text="Отключено" FontSize="12.5" FontWeight="SemiBold" Foreground="#D9EFFF"/></StackPanel>
-              <TextBlock x:Name="SidebarSubText" Text="Системный прокси" Foreground="#7695AC" FontSize="10.5" Margin="0,4,0,0"/>
-            </StackPanel>
-          </Border>
-          <TextBlock Text="Artisha Connect 2.1.0-experimental" Foreground="#5F819A" FontSize="10"/>
-          <TextBlock Text="Avalonia 11 · .NET 8 · Rust core 0.3.0" Foreground="#516F86" FontSize="9.5"/>
-        </StackPanel>
-      </Grid>
-    </Border>
 
-    <Border Grid.Column="1" Grid.Row="0" x:Name="TitleBar" Background="#081522" BorderBrush="#18364E" BorderThickness="0,0,0,1" PointerPressed="OnTitleBarPressed">
-      <Grid ColumnDefinitions="*,Auto" Margin="28,0,10,0">
-        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Spacing="9">
-          <TextBlock x:Name="PageTitleText" Text="Главная" Foreground="#D7EDFC" FontSize="12.5" FontWeight="SemiBold"/>
-          <TextBlock Text="·" Foreground="#3A5C74"/>
-          <TextBlock Text="Avalonia Lab" Foreground="#6388A2" FontSize="12.5"/>
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal">
-          <Button Classes="win" Content="—" Click="OnMinimize"/>
-          <Button Classes="win" Content="✕" Click="OnClose"/>
-        </StackPanel>
-      </Grid>
-    </Border>
-
-    <ScrollViewer Grid.Column="1" Grid.Row="1" x:Name="PageScroll" VerticalScrollBarVisibility="Auto">
-      <Grid Margin="28,23,28,28">
-        <StackPanel x:Name="PageHome" Spacing="18">
-          <Grid ColumnDefinitions="1.55*,*" ColumnSpacing="18">
-            <Border Classes="card" Padding="30">
+          <StackPanel Grid.Row="2" Margin="0,18,0,0">
+            <Border Classes="line" Margin="6,0,6,16"/>
+            <TextBlock Text="СОСТОЯНИЕ" Classes="eyebrow" Margin="10,0,0,9"/>
+            <Border Classes="card" CornerRadius="18" Height="88" Padding="14,10" PointerPressed="OnSidebarStateClick">
               <StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Classes="eyebrow" Text="СОСТОЯНИЕ ПОДКЛЮЧЕНИЯ"/><Border Classes="pill"><TextBlock Text="AVALONIA UI · .NET 8" FontSize="9" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold"/></Border></StackPanel>
-                <TextBlock x:Name="HomeStateText" Text="Отключено" FontSize="46" FontWeight="Bold" Foreground="#EAF7FF" Margin="0,20,0,0"/>
-                <TextBlock x:Name="HomeStateDetailText" Text="Готово к подключению" Classes="muted" Margin="0,5,0,0"/>
-                <StackPanel Orientation="Horizontal" Spacing="16" Margin="0,32,0,0">
-                  <Button x:Name="ConnectButton" Classes="primary" Width="196" Height="52" Content="Подключить" Click="OnConnectClick"/>
-                  <StackPanel VerticalAlignment="Center" Spacing="2"><TextBlock x:Name="HomeProfileName" Text="Профиль не выбран" Foreground="#D8EDFA" FontSize="14.5" FontWeight="SemiBold"/><TextBlock x:Name="HomeProfileSub" Text="Добавьте подписку во вкладке «Локации»" Foreground="#789BB3" FontSize="11.5"/></StackPanel>
-                </StackPanel>
-                <TextBlock x:Name="HomeErrorText" IsVisible="False" TextWrapping="Wrap" Foreground="#FF97A1" FontSize="11.5" Margin="0,14,0,0"/>
+                <StackPanel Orientation="Horizontal" Spacing="8"><Border x:Name="SidebarDot" Width="8" Height="8" CornerRadius="4" Background="{DynamicResource TEXT_TERTIARY}" VerticalAlignment="Center"/><TextBlock x:Name="SidebarStateText" Text="Отключено" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}"/></StackPanel>
+                <TextBlock x:Name="SidebarSubText" Text="Профиль не выбран" FontSize="10.5" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="14,3,0,0"/>
+                <TextBlock x:Name="SidebarModeText" Text="РЕЖИМ: СИСТЕМНЫЙ ПРОКСИ" FontSize="8.2" FontWeight="SemiBold" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="14,7,0,0"/>
               </StackPanel>
             </Border>
-            <Border Grid.Column="1" Classes="card" Padding="24">
-              <StackPanel Spacing="13">
-                <TextBlock Classes="eyebrow" Text="БЫСТРЫЙ СТАРТ"/>
-                <TextBlock Classes="h2" Text="Выбранный профиль"/>
-                <ComboBox x:Name="HomeProfileCombo" HorizontalAlignment="Stretch" SelectionChanged="OnProfileComboChanged"/>
-                <Border Height="1" Background="#17304A"/>
-                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" RowSpacing="12">
-                  <TextBlock Classes="muted" Text="ВРЕМЯ В СЕТИ"/><TextBlock x:Name="HomeTimeText" Grid.Column="1" Text="—" Foreground="#CCE8F7" FontSize="12" HorizontalAlignment="Right"/>
-                  <TextBlock Grid.Row="1" Classes="muted" Text="СКАЧАНО / ОТПРАВЛЕНО"/><TextBlock x:Name="HomeTrafficText" Grid.Row="1" Grid.Column="1" Text="— / —" Foreground="#CCE8F7" FontSize="12" HorizontalAlignment="Right"/>
-                </Grid>
-                <TextBlock Text="Это отдельная экспериментальная сборка на Avalonia. Она не заменяет стабильный Java-клиент и читает копию данных, не меняя оригинал." Classes="muted" TextWrapping="Wrap" Margin="0,5,0,0"/>
+            <TextBlock Text="ДВИЖОК" Classes="eyebrow" Margin="10,16,0,9"/>
+            <Border Classes="card" CornerRadius="18" Height="100" Padding="14,10">
+              <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="7"><Border Width="6" Height="6" CornerRadius="3" Background="{DynamicResource CONNECTED}" VerticalAlignment="Center"/><TextBlock Text="Rust core 0.3.0" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TEXT_PRIMARY}"/></StackPanel>
+                <TextBlock Text="C-ABI · artisha-core-rs" FontSize="10" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,4,0,0"/>
+                <Border Classes="line" Margin="0,8,0,0"/>
+                <TextBlock Text="sing-box 1.14.10 · Wintun" FontSize="10.5" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,6,0,0"/>
+                <TextBlock Text="Windows x64 · .NET 8" FontSize="9.5" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,2,0,0"/>
               </StackPanel>
             </Border>
-          </Grid>
-          <Grid ColumnDefinitions="1.55*,*" ColumnSpacing="18">
-            <Border Classes="card" Padding="24">
-              <StackPanel Spacing="10">
-                <TextBlock Classes="eyebrow" Text="ЧТО НОВОГО В ДВИЖКЕ"/>
-                <TextBlock Classes="h2" Text="Новый интерфейс. Тот же сетевой фундамент."/>
-                <TextBlock Text="Avalonia 11 на .NET 8 вместо Swing. Ядро осталось прежним: Rust artisha-core 0.3.0 через новый C-ABI мост и sing-box 1.14.10. Логика подключения написана заново на C#." Classes="muted" TextWrapping="Wrap" LineHeight="19"/>
-                <UniformGrid Columns="3" Margin="0,5,0,0">
-                  <StackPanel><TextBlock Text="C#" Foreground="{DynamicResource AccentBrush}" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="UI и движок"/></StackPanel>
-                  <StackPanel><TextBlock Text="Rust" Foreground="{DynamicResource AccentBrush}" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="парсер + конфиг"/></StackPanel>
-                  <StackPanel><TextBlock Text="sing-box" Foreground="{DynamicResource AccentBrush}" FontSize="18" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="1.14.10"/></StackPanel>
-                </UniformGrid>
-              </StackPanel>
-            </Border>
-            <Border Grid.Column="1" Classes="card" Padding="24">
-              <StackPanel Spacing="12">
-                <TextBlock Classes="eyebrow" Text="ТЕКУЩАЯ СЕССИЯ"/>
-                <TextBlock x:Name="HomeSpeedText" Text="↓ 0 Б/с   ↑ 0 Б/с" Foreground="#D5ECFA" FontSize="17" FontWeight="SemiBold"/>
-                <TextBlock x:Name="HomeTotalsText" Text="Трафик: —" Classes="muted"/>
-                <Button Classes="link" Content="Открыть журнал →" Click="OnNavLogs"/>
-                <TextBlock Text="Профили и настройки синхронизированы из Artisha Connect Desktop только для чтения." Classes="muted" TextWrapping="Wrap"/>
-              </StackPanel>
-            </Border>
-          </Grid>
-        </StackPanel>
+          </StackPanel>
 
-        <StackPanel x:Name="PageLocations" IsVisible="False" Spacing="18">
-          <StackPanel><TextBlock Classes="h1" Text="Локации"/><TextBlock Classes="muted" Text="Профили из подписок. Выберите активный сервер." Margin="0,5,0,0"/></StackPanel>
-          <Border Classes="card" Padding="18">
-            <StackPanel Spacing="8">
-              <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Classes="eyebrow" Text="ДОСТУПНЫЕ ПРОФИЛИ"/><TextBlock x:Name="ProfileCountText" Classes="h2" Text="0 профилей" Margin="0,4,0,0"/></StackPanel></Grid>
-              <StackPanel x:Name="CountrySummaryPanel" Spacing="6" IsVisible="False"><TextBlock Classes="eyebrow" Text="СТРАНЫ В ПРОФИЛЯХ"/><WrapPanel x:Name="CountryStrip"/></StackPanel>
-              <TextBlock x:Name="NoProfilesText" Classes="muted" Text="Пока нет профилей. Добавьте подписку ниже." Margin="0,8,0,8"/>
-              <ListBox x:Name="ProfileList" SelectionChanged="OnProfileListChanged">
-                <ListBox.ItemTemplate><DataTemplate>
-                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12" Margin="3,7">
-                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Image Source="{Binding FlagBitmap}" Width="26" Height="17" Stretch="UniformToFill"/><Border Background="#12304A" CornerRadius="8" Padding="9,5" VerticalAlignment="Center"><TextBlock Text="{Binding ProtocolShort}" Foreground="{DynamicResource AccentBrush}" FontSize="10.5" FontWeight="SemiBold"/></Border></StackPanel>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center"><TextBlock Text="{Binding Name}" Foreground="#DCEFFB" FontSize="14" FontWeight="SemiBold"/><TextBlock Text="{Binding DisplaySubtitle}" Foreground="#7C9CB4" FontSize="11"/></StackPanel>
-                    <TextBlock Grid.Column="2" Text="›" Foreground="#4E7894" FontSize="22" VerticalAlignment="Center"/>
+          <StackPanel Grid.Row="3" VerticalAlignment="Bottom">
+            <Border Classes="line" Margin="6,0,6,15"/>
+            <TextBlock x:Name="SidebarVersionText" Text="Artisha Connect 1.0.15-beta · ПК" FontSize="10.2" FontWeight="Medium" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="10,0,0,0"/>
+            <TextBlock Text="GPL-3.0 · © 2026 Artisha Studio" FontSize="9.3" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="10,4,0,0"/>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <!-- MAIN -->
+      <Grid Grid.Column="1" RowDefinitions="102,*">
+        <Grid Grid.Row="0" Margin="28,0,28,0">
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Top" Margin="0,25,0,0" x:Name="HeaderTitleBlock">
+            <Button x:Name="BackButton" Classes="pillbutton" Content="←" Click="OnBackClick" IsVisible="False" Width="36" Height="36" Padding="0" Margin="0,-3,8,0" FontSize="18"/>
+            <StackPanel>
+              <TextBlock x:Name="PageTitleText" Classes="h1" Text="Главная"/>
+              <TextBlock x:Name="PageSubtitleText" Classes="sub" Text="Личный прокси для вашего сервера" Margin="1,0,0,0"/>
+            </StackPanel>
+          </StackPanel>
+          <Border x:Name="StatusPill" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,35,146,0" Background="{DynamicResource CHIP_BG}" BorderBrush="{DynamicResource OUTLINE}" BorderThickness="1" CornerRadius="15" Padding="12,5" IsVisible="True">
+            <StackPanel Orientation="Horizontal" Spacing="7"><Border x:Name="StatusDot" Width="7" Height="7" CornerRadius="4" Background="{DynamicResource TEXT_SECONDARY}" VerticalAlignment="Center"/><TextBlock x:Name="StatusPillText" Text="STANDBY" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TEXT_SECONDARY}"/></StackPanel>
+          </Border>
+          <Button x:Name="HeaderActionButton" Content="＋  Добавить" Classes="pillbutton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,36,146,0" Height="34" Click="OnHeaderActionClick"/>
+          <StackPanel x:Name="LogsHeaderButtons" IsVisible="False" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,32,146,0" Spacing="6">
+            <Button Classes="ghost" Content="Скопировать" Click="OnCopyLogsClick"/>
+            <Button Classes="ghost" Content="Очистить" Click="OnClearLogsClick"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,8,14,0" Spacing="6">
+            <Button Classes="win" Content="—" Click="OnMinimizeClick"/>
+            <Button Classes="win" Content="□" Click="OnMaximizeClick"/>
+            <Button Classes="win wincl" Content="×" Click="OnCloseClick"/>
+          </StackPanel>
+        </Grid>
+
+        <ScrollViewer x:Name="PageScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <Grid Margin="28,8,28,28">
+            <!-- HOME -->
+            <StackPanel x:Name="PageHome" Spacing="16">
+              <Grid ColumnDefinitions="560,18,*" Height="390">
+                <Border Grid.Column="0" Background="{DynamicResource HeroBrush}" BorderBrush="{DynamicResource HeroBorderBrush}" BorderThickness="1.2" CornerRadius="30" ClipToBounds="True" Cursor="Hand" PointerPressed="OnHeroClick">
+                  <Grid>
+                    <Grid Margin="25,23,25,17" RowDefinitions="Auto,*,Auto">
+                      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,*">
+                        <StackPanel Orientation="Horizontal" Spacing="8"><TextBlock Text="↑" Foreground="{DynamicResource ACCENT_SECONDARY}" FontSize="15"/><TextBlock x:Name="HeroUpRate" Text="0 Б/с" Foreground="{DynamicResource TEXT_SECONDARY}" FontSize="12.2" FontWeight="SemiBold"/></StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock Text="◷" Foreground="{DynamicResource TEXT_TERTIARY}" FontSize="13"/><TextBlock x:Name="HeroTimerText" Text="00:00" Foreground="{DynamicResource TEXT_SECONDARY}" FontSize="12" FontWeight="Medium"/></StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right"><TextBlock Text="↓" Foreground="{DynamicResource ACCENT}" FontSize="15"/><TextBlock x:Name="HeroDownRate" Text="0 Б/с" Foreground="{DynamicResource ACCENT_SECONDARY}" FontSize="12.2" FontWeight="SemiBold"/></StackPanel>
+                      </Grid>
+                      <Grid Grid.Row="1" Width="240" Height="242" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Ellipse x:Name="HeroRing" Width="192" Height="192" Stroke="{DynamicResource HERO_TRACK}" StrokeThickness="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Ellipse Width="148" Height="148" Fill="{DynamicResource HERO_INNER}" Stroke="{DynamicResource ACCENT_SECONDARY}" StrokeThickness="1.2" Opacity="0.85" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="HeroGlyph" Text="⏻" FontSize="50" Foreground="{DynamicResource TEXT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Grid>
+                      <StackPanel Grid.Row="2" HorizontalAlignment="Center">
+                        <TextBlock x:Name="HeroMainText" Text="Нажмите для подключения" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="HeroSubText" Text="Выберите профиль" FontSize="11.2" Foreground="{DynamicResource TEXT_TERTIARY}" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                      </StackPanel>
+                    </Grid>
                   </Grid>
-                </DataTemplate></ListBox.ItemTemplate>
-              </ListBox>
-            </StackPanel>
-          </Border>
-          <Border Classes="card" Padding="24">
-            <StackPanel Spacing="11">
-              <TextBlock Classes="eyebrow" Text="ДОБАВИТЬ ПОДПИСКУ"/>
-              <TextBlock Classes="h2" Text="Ссылка или конфиг"/>
-              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Вставьте HTTPS-ссылку подписки или текстовый конфиг: VLESS, VMess, Trojan, Hysteria2, TUIC, WireGuard, sing-box JSON. Разбирает Rust core."/>
-              <TextBox x:Name="ImportBox" AcceptsReturn="True" TextWrapping="Wrap" Height="92" Watermark="https://…  или  vless://…  или  sing-box JSON"/>
-              <StackPanel Orientation="Horizontal" Spacing="14"><Button x:Name="ImportButton" Classes="primary" Content="Добавить" Click="OnImportClick"/><TextBlock x:Name="ImportStatus" Foreground="#8FB6CC" FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap"/></StackPanel>
-            </StackPanel>
-          </Border>
-        </StackPanel>
+                </Border>
 
-        <StackPanel x:Name="PageProtection" IsVisible="False" Spacing="18">
-          <StackPanel><TextBlock Classes="h1" Text="Защита"/><TextBlock Classes="muted" Text="Поведение соединения и маршрутизация." Margin="0,5,0,0"/></StackPanel>
-          <Border Classes="card" Padding="24">
-            <StackPanel Spacing="12">
-              <TextBlock Classes="eyebrow" Text="РЕЖИМ ПОДКЛЮЧЕНИЯ"/>
-              <TextBlock Classes="h2" Text="Системный прокси или TUN"/>
-              <ComboBox x:Name="ModeBox" HorizontalAlignment="Left" MinWidth="400" SelectionChanged="OnModeChanged">
-                <ComboBoxItem Content="Системный прокси · 127.0.0.1:2081"/>
-                <ComboBoxItem Content="TUN · полный VPN-адаптер (права администратора)"/>
-              </ComboBox>
-              <TextBlock x:Name="ProtectionHintText" Classes="muted" TextWrapping="Wrap" Text="Экспериментальный движок использует sing-box 1.14.10. Изменения режима применяются после переподключения."/>
-            </StackPanel>
-          </Border>
-          <Border Classes="card" Padding="24">
-            <StackPanel Spacing="15">
-              <TextBlock Classes="eyebrow" Text="МАРШРУТИЗАЦИЯ И ПОВЕДЕНИЕ"/>
-              <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Умная маршрутизация" Foreground="#D9EEFC" FontSize="14" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="Обход российских ресурсов и рекламы через rule-set"/></StackPanel><ToggleSwitch x:Name="SmartRoutingSwitch" Grid.Column="1" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
-              <Border Height="1" Background="#17304A"/>
-              <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Блокировать рекламу" Foreground="#D9EEFC" FontSize="14" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="geosite-ads.srs"/></StackPanel><ToggleSwitch x:Name="BlockAdsSwitch" Grid.Column="1" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
-              <Border Height="1" Background="#17304A"/>
-              <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Авто-выбор сервера" Foreground="#D9EEFC" FontSize="14" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="urltest каждые 3 минуты"/></StackPanel><ToggleSwitch x:Name="AutoSelectSwitch" Grid.Column="1" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
-              <Border Height="1" Background="#17304A"/>
-              <Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Подключаться при запуске" Foreground="#D9EEFC" FontSize="14" FontWeight="SemiBold"/><TextBlock Classes="muted" Text="Автоподключение к выбранному профилю"/></StackPanel><ToggleSwitch x:Name="AutoConnectSwitch" Grid.Column="1" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
-            </StackPanel>
-          </Border>
-        </StackPanel>
+                <StackPanel Grid.Column="2" Spacing="12">
+                  <Border Classes="card" Height="132" Padding="18,13,18,0">
+                    <StackPanel>
+                      <TextBlock Classes="eyebrow" Text="ТРАФИК СЕССИИ"/>
+                      <Grid ColumnDefinitions="*,*" Margin="0,7,0,0">
+                        <StackPanel><TextBlock Text="↓  Скачано" FontSize="10.5" Foreground="{DynamicResource TEXT_TERTIARY}"/><TextBlock x:Name="TrafficDownText" Text="0 Б" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}" Margin="0,1,0,0"/></StackPanel>
+                        <StackPanel Grid.Column="1"><TextBlock Text="↑  Отправлено" FontSize="10.5" Foreground="{DynamicResource TEXT_TERTIARY}"/><TextBlock x:Name="TrafficUpText" Text="0 Б" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}" Margin="0,1,0,0"/></StackPanel>
+                      </Grid>
+                      <Border Classes="line" Margin="0,7,0,0"/>
+                      <Grid ColumnDefinitions="*,Auto" Margin="0,4,0,0"><TextBlock Text="Сессия" FontSize="10" Foreground="{DynamicResource TEXT_TERTIARY}"/><TextBlock x:Name="TrafficSessionText" Grid.Column="1" Text="00:00" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TEXT_SECONDARY}"/></Grid>
+                    </StackPanel>
+                  </Border>
+                  <Border x:Name="ModeCard" Classes="card" Height="122" Padding="18,13">
+                    <StackPanel>
+                      <TextBlock Classes="eyebrow" Text="РЕЖИМ ПОДКЛЮЧЕНИЯ"/>
+                      <StackPanel Orientation="Horizontal" Spacing="9" Margin="0,7,0,0"><TextBlock Text="◎" FontSize="20" Foreground="{DynamicResource ACCENT_SECONDARY}"/><TextBlock Text="Системный прокси Windows" FontSize="13.2" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}" VerticalAlignment="Center"/></StackPanel>
+                      <TextBlock Text="127.0.0.1:2080 · HTTP + SOCKS5" FontSize="10.5" FontWeight="Medium" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,2,0,0"/>
+                      <TextBlock Text="Браузеры и приложения, использующие системный прокси" FontSize="9.4" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,6,0,0"/>
+                    </StackPanel>
+                  </Border>
+                  <Border x:Name="MemoryCard" Classes="card" Height="122" Padding="18,13" IsVisible="False">
+                    <StackPanel>
+                      <Grid ColumnDefinitions="*,Auto"><TextBlock Classes="eyebrow" Text="ОЗУ"/><TextBlock x:Name="MemoryUsedText" Grid.Column="1" Text="—" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}"/></Grid>
+                      <TextBlock x:Name="MemorySubText" Text="Artisha Connect + движок · как в Диспетчере задач" FontSize="9.6" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,1,0,0"/>
+                      <Border Height="5" CornerRadius="2.5" Background="{DynamicResource SURFACE_HIGH}" Margin="0,8,0,0"><Border x:Name="MemoryBar" HorizontalAlignment="Left" Width="0" Background="{DynamicResource ACCENT_SECONDARY}" CornerRadius="2.5"/></Border>
+                      <Grid ColumnDefinitions="*,*" Margin="0,4,0,0"><TextBlock x:Name="MemoryDetailText" Text="Занято — из —" FontSize="10" Foreground="{DynamicResource TEXT_SECONDARY}"/><TextBlock x:Name="MemoryFreeText" Grid.Column="1" Text="Свободно —" HorizontalAlignment="Right" FontSize="10" Foreground="{DynamicResource TEXT_TERTIARY}"/></Grid>
+                    </StackPanel>
+                  </Border>
+                  <Border Classes="card" Height="112" Padding="18,13">
+                    <StackPanel>
+                      <TextBlock Classes="eyebrow" Text="ДВИЖОК"/>
+                      <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0"><Border Width="7" Height="7" CornerRadius="4" Background="{DynamicResource CONNECTED}" VerticalAlignment="Center"/><TextBlock Text="Rust core 0.3.0 · sing-box 1.14.10" FontSize="11.4" FontWeight="SemiBold" Foreground="{DynamicResource TEXT_PRIMARY}"/></StackPanel>
+                      <TextBlock x:Name="EngineRouteText" Text="Умная · РФ напрямую · без рекламы" FontSize="10.4" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,4,0,0"/>
+                      <TextBlock Text="DNS 1.1.1.1 DoH · rule-set локально" FontSize="9.6" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Grid>
 
-        <StackPanel x:Name="PageMore" IsVisible="False" Spacing="18">
-          <StackPanel><TextBlock Classes="h1" Text="Ещё"/><TextBlock Classes="muted" Text="О сборке и экспериментальном движке." Margin="0,5,0,0"/></StackPanel>
-          <Border Classes="card" Padding="24">
-            <StackPanel Spacing="10">
-              <StackPanel Orientation="Horizontal" Spacing="10"><TextBlock Classes="eyebrow" Text="ARTISHA CONNECT LAB"/><Border Classes="pill"><TextBlock Text="2.1.0-experimental" Foreground="#FFCB8A" FontSize="10" FontWeight="SemiBold"/></Border></StackPanel>
-              <TextBlock Classes="h1" Text="Новая UI-оболочка, старый проверенный фундамент."/>
-              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Экспериментальная ветка на Avalonia UI 11 / .NET 8. Сетевой слой — sing-box 1.14.10, разбор подписок и сборка конфига — Rust artisha-core 0.3.0 через C-ABI. Стабильная версия 1.0.14-beta остаётся на Java Swing."/>
-              <WrapPanel Margin="0,8,0,0"><Button Classes="ghost" Content="Релизы на GitHub" Click="OnOpenReleases" Margin="0,0,10,8"/><Button Classes="ghost" Content="Открыть папку данных" Click="OnOpenDataFolder" Margin="0,0,10,8"/></WrapPanel>
+              <Border Classes="card" CornerRadius="26" Height="316" ClipToBounds="True">
+                <Grid RowDefinitions="54,*">
+                  <Grid Grid.Row="0" Margin="20,0,18,0">
+                    <TextBlock x:Name="HomeServersLabel" Classes="eyebrow" Text="СЕРВЕРЫ ПОДКЛЮЧЕНИЯ · 0" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4" VerticalAlignment="Center">
+                      <Button x:Name="PingButton" Classes="ghost" Click="OnStartPingClick" Padding="10,5" Content="↻  Пинг"/>
+                      <Button x:Name="HomeAddButton" Classes="pillbutton" Click="OnHeaderActionClick" Padding="10,5" Content="＋  Добавить"/>
+                    </StackPanel>
+                  </Grid>
+                  <Border Grid.Row="0" Classes="line" VerticalAlignment="Bottom" Margin="18,0,18,0"/>
+                  <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="HomeServerRows" Margin="14,2,14,4" Spacing="4"/></ScrollViewer>
+                </Grid>
+              </Border>
             </StackPanel>
-          </Border>
-          <Border Classes="card" Padding="24">
-            <StackPanel Spacing="12">
-              <TextBlock Classes="eyebrow" Text="ПРОИСХОЖДЕНИЕ ДАННЫХ"/>
-              <TextBlock Classes="muted" TextWrapping="Wrap" Text="При первом запуске лаборатория копирует desktop-data.json из %APPDATA%\ArtishaConnect в отдельную папку %APPDATA%\ArtishaConnectLab. Оригинал не изменяется; можно экспериментировать без риска для стабильного клиента."/>
-              <TextBlock x:Name="DataDirText" Foreground="#6F91AA" FontSize="11" TextWrapping="Wrap"/>
-            </StackPanel>
-          </Border>
-          <Border Classes="card" Padding="24">
-            <StackPanel Spacing="9">
-              <TextBlock Classes="eyebrow" Text="СТЕК"/>
-              <TextBlock Text="UI: Avalonia 11.3 · .NET 8 · C#" Foreground="#CBE6F8" FontSize="13"/>
-              <TextBlock Text="Ядро: artisha-core 0.3.0 (Rust) → artisha_ffi.dll (C ABI) → C# P/Invoke" Foreground="#CBE6F8" FontSize="13"/>
-              <TextBlock Text="Транспорт: sing-box 1.14.10 · Wintun · Windows system proxy" Foreground="#CBE6F8" FontSize="13"/>
-            </StackPanel>
-          </Border>
-        </StackPanel>
 
+            <!-- LOCATIONS -->
+            <StackPanel x:Name="PageLocations" IsVisible="False" Spacing="0">
+              <TextBlock Classes="eyebrow" Text="ПОДПИСКА" Margin="2,0,0,6"/>
+              <Border x:Name="SubscriptionCard" Classes="card" CornerRadius="26" Height="142" Padding="18,12">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel>
+                    <TextBlock x:Name="SubTitleText" Text="ARTISHA-01" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}"/>
+                    <TextBlock x:Name="SubMetaText" Text="0 профилей · обновлено —" FontSize="10.6" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,5,0,0"/>
+                    <TextBlock x:Name="SubUrlText" Text="• • • • · локальный импорт" FontSize="10.2" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,5,0,0"/>
+                    <TextBlock x:Name="SubQuotaText" Text="Квота не указана" FontSize="10.6" FontWeight="Medium" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,5,0,0"/>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                    <Button x:Name="SubRefreshButton" Classes="pillbutton" Click="OnRefreshSubscriptionClick" Content="↻  Обновить" Padding="10,4" Height="30"/>
+                    <Button x:Name="SubDeleteButton" Classes="pillbutton" Click="OnDeleteSubscriptionClick" Content="♲  Удалить" Padding="10,4" Height="30" Foreground="{DynamicResource DANGER}" BorderBrush="{DynamicResource DANGER}"/>
+                  </StackPanel>
+                </Grid>
+              </Border>
+              <Border x:Name="NoSubscriptionCard" Classes="card" CornerRadius="26" Height="144" Padding="18,13" IsVisible="False">
+                <StackPanel><TextBlock Classes="eyebrow" Text="ПОДПИСКИ"/><TextBlock Text="Пока нет ни одной подписки" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}" Margin="0,12,0,0"/><TextBlock Text="Вставьте ссылку https://, share-ссылку, sing-box / Xray JSON или WireGuard .conf." FontSize="11" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,7,0,0"/><TextBlock Text="Нажмите «Добавить» вверху справа." FontSize="9.8" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,5,0,0"/></StackPanel>
+              </Border>
+              <TextBlock x:Name="LocationsCountLabel" Classes="eyebrow" Text="ВСЕ СЕРВЕРЫ · 0" Margin="4,18,0,8"/>
+              <StackPanel x:Name="LocationServerRows" Spacing="4"/>
+            </StackPanel>
 
-        <StackPanel x:Name="PageExperiments" IsVisible="False" Spacing="18">
-          <StackPanel><TextBlock Classes="h1" Text="Экспериментальные функции"/><TextBlock Classes="muted" Text="Цветовая палитра и страны — то, что можно попробовать первым." Margin="0,5,0,0"/></StackPanel>
-          <Border Classes="card" Padding="24">
-            <StackPanel Spacing="14">
-              <TextBlock Classes="eyebrow" Text="ЦВЕТОВАЯ ПАЛИТРА"/>
-              <TextBlock Classes="h2" Text="Акцентный цвет приложения"/>
-              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Выберите готовый оттенок или введите любой HEX-код — акцент меняется сразу и сохраняется в настройках экспериментальной сборки."/>
-              <WrapPanel x:Name="PaletteWrap" Margin="0,4,0,0"/>
-              <Border Height="1" Background="#17304A"/>
-              <StackPanel Orientation="Horizontal" Spacing="12">
-                <Border x:Name="AccentPreview" Width="54" Height="54" CornerRadius="15" Background="{DynamicResource AccentBrush}" BorderBrush="#E4F7FF" BorderThickness="1"/>
-                <StackPanel VerticalAlignment="Center"><TextBlock x:Name="AccentPreviewText" Text="#3CCBFF" FontSize="18" FontWeight="SemiBold" Foreground="#E9F8FF"/><TextBlock Classes="muted" Text="текущий акцент"/></StackPanel>
-                <TextBox x:Name="ColorHexBox" Width="130" Text="#3CCBFF" VerticalAlignment="Center" Watermark="#RRGGBB"/>
-                <Button Classes="ghost" Content="Применить" Click="OnApplyCustomColor" VerticalAlignment="Center"/>
-                <Button Classes="ghost" Content="Сбросить" Click="OnResetAccent" VerticalAlignment="Center"/>
-              </StackPanel>
-              <TextBlock x:Name="ColorStatusText" Classes="muted" Text="Любой цвет: #RRGGBB"/>
+            <!-- PROTECTION -->
+            <StackPanel x:Name="PageProtection" IsVisible="False" Spacing="16">
+              <Border Classes="card" CornerRadius="26" Padding="18,13">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="МАРШРУТИЗАЦИЯ"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,9,0,0">
+                    <StackPanel><TextBlock Text="Режим маршрутизации" Classes="h2"/><TextBlock Text="Умная — РФ напрямую, остальное через прокси. Глобальная — весь трафик через прокси." Classes="muted" Margin="0,4,0,0"/></StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+                      <Button x:Name="RoutingSmartButton" Classes="segment" Content="Умная" Click="OnRoutingSmartClick"/>
+                      <Button x:Name="RoutingGlobalButton" Classes="segment" Content="Глобальная" Click="OnRoutingGlobalClick"/>
+                    </StackPanel>
+                  </Grid>
+                  <Border Classes="line" Margin="0,14,0,8"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,4"><StackPanel><TextBlock Text="Обходить российские ресурсы напрямую" Classes="title"/><TextBlock Text="Домены и IP РФ идут мимо прокси · только в умном режиме" Classes="muted" Margin="0,2,0,0"/></StackPanel><ToggleSwitch x:Name="BypassRuToggle" Grid.Column="1" IsChecked="True" VerticalAlignment="Center" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,7,0,0"><StackPanel><TextBlock Text="Блокировать рекламу" Classes="title"/><TextBlock Text="Локальный rule-set geosite-ads · только в умном режиме" Classes="muted" Margin="0,2,0,0"/></StackPanel><ToggleSwitch x:Name="BlockAdsToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card" CornerRadius="26" Padding="18,13">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="ПОДКЛЮЧЕНИЕ"/>
+                  <TextBlock Text="Режим подключения" Classes="h2" Margin="0,9,0,0"/>
+                  <TextBlock Text="TUN — весь трафик ПК (TCP + UDP): Discord screen share, игры, QUIC. Системный прокси — только приложения, использующие прокси Windows." Classes="muted" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                  <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,14,0,0">
+                    <Button x:Name="ProxyModeButton" Classes="segment" Content="◎  Системный прокси" Click="OnProxyModeClick" Width="204"/>
+                    <Button x:Name="TunModeButton" Classes="segment" Content="♢  TUN (VPN) · Wintun" Click="OnTunModeClick" Width="204"/>
+                  </StackPanel>
+                  <Border Classes="line" Margin="0,14,0,8"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,6,0,4"><StackPanel><TextBlock Text="Авто-выбор лучшего сервера" Classes="title"/><TextBlock Text="urltest · интервал 3 минуты · выбирается по доступности" Classes="muted" Margin="0,2,0,0"/></StackPanel><ToggleSwitch x:Name="AutoSelectToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,7,0,0"><StackPanel><TextBlock Text="Автоподключение при запуске" Classes="title"/><TextBlock Text="Запускать выбранный режим (TUN или системный прокси) при старте приложения" Classes="muted" Margin="0,2,0,0"/></StackPanel><ToggleSwitch x:Name="AutoConnectToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card" CornerRadius="26" Padding="18,13">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="СИСТЕМА"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0"><TextBlock Text="Режим подключения" Classes="title"/><TextBlock x:Name="SystemModeValue" Grid.Column="1" Text="Системный прокси Windows" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Grid>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0"><TextBlock Text="Драйвер / права" Classes="title"/><TextBlock x:Name="SystemElevationValue" Grid.Column="1" Text="Wintun · нужен запуск от администратора" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource WARNING}"/></Grid>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0"><TextBlock Text="DNS через прокси" Classes="title"/><TextBlock Grid.Column="1" Text="DoH 1.1.1.1 · bootstrap напрямую" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource TEXT_SECONDARY}"/></Grid>
+                  <TextBlock TextWrapping="Wrap" FontSize="9.5" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="0,10,0,0" Text="Kill switch в Beta не реализован. TUN направляет через туннель весь трафик, включая игры и службы; для него нужны права администратора. Системный прокси работает без них, но только для приложений, использующих прокси Windows."/>
+                </StackPanel>
+              </Border>
+
+              <Button Classes="linkrow" Click="OnOpenProcessesClick">
+                <Border Classes="card" Padding="14" Height="72"><Grid ColumnDefinitions="Auto,*,Auto"><Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" VerticalAlignment="Center"><TextBlock Text="▦" FontSize="18" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="Правила процессов" Classes="title"/><TextBlock Text="Выбрать активные приложения или добавить exe вручную · напрямую / по маршруту" Classes="muted"/></StackPanel><TextBlock Grid.Column="2" Text="Настроить  ›" FontSize="10.4" Foreground="{DynamicResource TEXT_TERTIARY}" VerticalAlignment="Center"/></Grid></Border>
+              </Button>
             </StackPanel>
-          </Border>
-          <Border Classes="card" Padding="24">
-            <StackPanel Spacing="10">
-              <TextBlock Classes="eyebrow" Text="СТРАНЫ И ФЛАГИ"/>
-              <TextBlock Classes="h2" Text="Флаги в ваших профилях"/>
-              <TextBlock Classes="muted" TextWrapping="Wrap" Text="Флаг определяется по названию или городу профиля, а если их нет — по геолокации IP сервера. В сборку встроены флаги 250 стран. Флаги также видны в списке «Локации» и у выбранного профиля."/>
-              <WrapPanel x:Name="ExperimentCountriesWrap" Margin="0,4,0,0"/>
+
+            <!-- PROCESSES -->
+            <StackPanel x:Name="PageProcesses" IsVisible="False" Spacing="16">
+              <Border Classes="card" CornerRadius="24" Padding="18,13">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="9"><TextBlock Text="▦" FontSize="21" Foreground="{DynamicResource ACCENT_SECONDARY}"/><TextBlock Text="Правила по процессам" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}"/></StackPanel>
+                  <TextBlock Text="Действуют для трафика, который проходит через sing-box. Полный per-app bypass работает в TUN-режиме;" FontSize="10.2" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="32,5,0,0"/>
+                  <TextBlock Text="в системном прокси приложение видит только трафик, отправленный в прокси Windows. Правила применяются при подключении." FontSize="10.2" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="32,1,0,0"/>
+                  <Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="14" Padding="12,5" HorizontalAlignment="Left" Margin="32,9,0,0"><TextBlock x:Name="ProcessModePillText" Text="Текущий режим: системный прокси" FontSize="9.4" FontWeight="Medium" Foreground="{DynamicResource TEXT_SECONDARY}"/></Border>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card" CornerRadius="24" Padding="18,13">
+                <StackPanel>
+                  <TextBlock x:Name="AssignedRulesLabel" Classes="eyebrow" Text="НАЗНАЧЕННЫЕ ПРАВИЛА · 0" Margin="2,0,0,0"/>
+                  <StackPanel x:Name="AssignedRulesPanel" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card" CornerRadius="24" Padding="18,13">
+                <StackPanel>
+                  <Grid ColumnDefinitions="*,Auto"><TextBlock x:Name="ActiveProcessesLabel" Classes="eyebrow" Text="АКТИВНЫЕ ПРОЦЕССЫ · 0" VerticalAlignment="Center"/><Button x:Name="RefreshProcessesButton" Grid.Column="1" Classes="ghost" Click="OnRefreshProcessesClick" Content="↻  Обновить" Padding="10,4" FontSize="10"/></Grid>
+                  <StackPanel x:Name="ActiveProcessesPanel" Margin="0,8,0,0"/>
+                </StackPanel>
+              </Border>
+              <TextBlock Text="Подсказка: при активном подключении конфигурация пересобирается автоматически — настройка вступает в силу сразу." FontSize="9.7" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="4,0,0,0"/>
+              <TextBlock Text="В системном прокси-режиме приложения, игнорирующие прокси, идут напрямую вне зависимости от правил." FontSize="9.7" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="4,-10,0,0"/>
             </StackPanel>
-          </Border>
-        </StackPanel>
-        <StackPanel x:Name="PageLogs" IsVisible="False" Spacing="18">
-          <StackPanel><TextBlock Classes="h1" Text="Журнал"/><TextBlock Classes="muted" Text="Последние события нового движка." Margin="0,5,0,0"/></StackPanel>
-          <Border Classes="card" Padding="20"><StackPanel Spacing="8"><TextBlock Classes="eyebrow" Text="СОБЫТИЯ"/><TextBlock x:Name="LogsText" Text="Пока пусто" Foreground="#9AB7C9" FontFamily="Consolas" FontSize="11.5" TextWrapping="Wrap" LineHeight="18"/></StackPanel></Border>
-        </StackPanel>
+
+            <!-- MORE -->
+            <StackPanel x:Name="PageMore" IsVisible="False" Spacing="18">
+              <Border Classes="card" CornerRadius="26" Padding="18,13">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="ОФОРМЛЕНИЕ"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,5"><StackPanel><TextBlock Text="Экспериментальный Discord-дизайн" Classes="title"/><TextBlock Text="Плоские панели без лишних рамок, мягкие скругления, фирменные акценты Artisha" Classes="muted"/></StackPanel><ToggleSwitch x:Name="DiscordDesignToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
+                  <Border Classes="line"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,5"><StackPanel><TextBlock Text="Светлая тема" Classes="title"/><TextBlock Text="Гармоничная белая палитра для классического и экспериментального дизайна" Classes="muted"/></StackPanel><ToggleSwitch x:Name="LightThemeToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
+                  <Border Classes="line"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0"><StackPanel><TextBlock Text="Новогодняя тема" Classes="title"/><TextBlock Text="Снегопад на всех экранах · включается в любой сезон, снежинки падают быстрее" Classes="muted"/></StackPanel><ToggleSwitch x:Name="NewYearToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card" CornerRadius="26" Padding="18,13">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="ДИАГНОСТИКА"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,4"><StackPanel><TextBlock Text="Показывать ОЗУ на главной" Classes="title"/><TextBlock Text="Реальное потребление процесса из Windows (как в Диспетчере задач) · обновление каждые 2 секунды" Classes="muted"/></StackPanel><ToggleSwitch x:Name="ShowMemoryToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnSettingToggleChanged"/></Grid>
+                  <Border Classes="line"/>
+                  <Button Classes="linkrow" Click="OnOpenLogsClick"><Grid ColumnDefinitions="Auto,*,Auto" Height="52"><Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" HorizontalAlignment="Left"><TextBlock Text="◷" FontSize="18" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="Журнал подключений" Classes="title"/><TextBlock Text="События sing-box, системного прокси и приложения" Classes="muted"/></StackPanel><TextBlock Grid.Column="2" Text="›" FontSize="20" Foreground="{DynamicResource TEXT_TERTIARY}" VerticalAlignment="Center"/></Grid></Button>
+                  <Border Classes="line"/>
+                  <Button Classes="linkrow" Click="OnCopyDiagnosticsClick"><Grid ColumnDefinitions="Auto,*" Height="52"><Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" HorizontalAlignment="Left"><TextBlock Text="▤" FontSize="17" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="Скопировать диагностику" Classes="title"/><TextBlock Text="Версия, движок, профили, состояние соединения" Classes="muted"/></StackPanel></Grid></Button>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card" CornerRadius="26" Padding="18,13">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="ДОКУМЕНТЫ"/>
+                  <Button Classes="linkrow" Click="OnOpenLegalClick"><Grid ColumnDefinitions="Auto,*,Auto" Height="50"><Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" HorizontalAlignment="Left"><TextBlock Text="♙" FontSize="18" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="Пользовательское соглашение" Classes="title"/><TextBlock Text="Для пользователей в Российской Федерации · редакция 1.0" Classes="muted"/></StackPanel><TextBlock Grid.Column="2" Text="Открыть  ›" FontSize="10.4" Foreground="{DynamicResource TEXT_TERTIARY}" VerticalAlignment="Center"/></Grid></Button>
+                  <Border Classes="line"/>
+                  <Button Classes="linkrow" Click="OnOpenAboutClick"><Grid ColumnDefinitions="Auto,*,Auto" Height="50"><Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" HorizontalAlignment="Left"><TextBlock Text="ⓘ" FontSize="18" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="О приложении и лицензиях" Classes="title"/><TextBlock Text="Artisha Connect 1.0.15-beta · Rust core 0.3.0 · sing-box 1.14.10" Classes="muted"/></StackPanel><TextBlock Grid.Column="2" Text="Подробнее  ›" FontSize="10.4" Foreground="{DynamicResource TEXT_TERTIARY}" VerticalAlignment="Center"/></Grid></Button>
+                </StackPanel>
+              </Border>
+
+              <Border Classes="card" CornerRadius="26" Padding="18,13">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="ОБНОВЛЕНИЯ ПК · OTA"/>
+                  <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,8,0,2">
+                    <Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" VerticalAlignment="Center"><TextBlock Text="↓" FontSize="19" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock x:Name="UpdateTitleText" Text="Проверить обновления ПК" Classes="title"/><TextBlock x:Name="UpdateSubText" Text="OTA: обновления проверяются автоматически при запуске" Classes="muted"/></StackPanel>
+                    <Button x:Name="UpdateActionButton" Grid.Column="2" Classes="pillbutton" Click="OnCheckUpdatesClick" Content="Проверить  ›" VerticalAlignment="Center"/>
+                  </Grid>
+                  <StackPanel x:Name="UpdateProgressPanel" IsVisible="False" Margin="44,4,0,0"><ProgressBar x:Name="UpdateProgressBar" Height="5" MinHeight="5" Minimum="0" Maximum="100" Foreground="{DynamicResource ACCENT_SECONDARY}" Background="{DynamicResource SURFACE_HIGH}"/></StackPanel>
+                </StackPanel>
+              </Border>
+              <Border Classes="card" CornerRadius="26" Padding="18,13">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="ЭКСПЕРИМЕНТАЛЬНЫЕ ФУНКЦИИ"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,4">
+                    <StackPanel><TextBlock Text="Avalonia-версия (экспериментальная)" Classes="title"/><TextBlock Text="Включение переводит Artisha Connect на новый интерфейс. Выключение вернёт стабильную 1.0.15-beta по OTA." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                    <ToggleSwitch x:Name="AvaloniaChannelToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnExperimentalChannelToggleChanged"/>
+                  </Grid>
+                  <Border Classes="line"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,4">
+                    <StackPanel><TextBlock Text="Вернуться на стабильную 1.0.15-beta" Classes="title"/><TextBlock Text="Загрузит проверенный установщик и перезапустит приложение без Avalonia." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                    <Button x:Name="RollbackStableButton" Grid.Column="1" Classes="pillbutton" Content="Откатиться" Click="OnRollbackStableClick" VerticalAlignment="Center"/>
+                  </Grid>
+                  <Border Classes="line"/>
+                  <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+                    <StackPanel><TextBlock Text="Другие версии по OTA" Classes="title"/><TextBlock Text="Выбрать более раннюю версию из списка релизов и установить её поверх текущей." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                    <Button x:Name="ChooseVersionButton" Grid.Column="1" Classes="pillbutton" Content="Выбрать версию" Click="OnChooseVersionClick" VerticalAlignment="Center"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+              <TextBlock x:Name="MoreFooterText" Text="Artisha Connect для Windows · версия 1.0.15-beta · Beta · x64 · сборка 23.12.2026" FontSize="9.8" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="4,0,0,0"/>
+            </StackPanel>
+
+            <!-- LOGS -->
+            <StackPanel x:Name="PageLogs" IsVisible="False">
+              <Border Classes="card" CornerRadius="24" Padding="18,13" MinHeight="590">
+                <StackPanel x:Name="LogsPanel" Spacing="7"/>
+              </Border>
+            </StackPanel>
+
+            <!-- LEGAL -->
+            <StackPanel x:Name="PageLegal" IsVisible="False">
+              <Border Classes="card" CornerRadius="24" Padding="24,18">
+                <StackPanel x:Name="LegalContentPanel" Spacing="8"/>
+              </Border>
+            </StackPanel>
+
+            <!-- ABOUT -->
+            <StackPanel x:Name="PageAbout" IsVisible="False" Spacing="16">
+              <Border Classes="card" CornerRadius="26" Padding="26,20">
+                <StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="18"><Border Width="92" Height="92" CornerRadius="22" ClipToBounds="True" Background="{DynamicResource ACCENT}"><Image Source="avares://ArtishaConnectLab/Assets/app-icon.png" Width="92" Height="92"/></Border><StackPanel VerticalAlignment="Center"><TextBlock Text="Artisha Connect" FontSize="29" FontWeight="ExtraBold" Foreground="{DynamicResource TEXT_PRIMARY}"/><TextBlock Text="Версия 1.0.15-beta · Windows x64 · Beta-десктопный клиент" FontSize="11.4" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,4,0,7"/><StackPanel Orientation="Horizontal" Spacing="7"><Border Background="{DynamicResource ACCENT_SOFT}" CornerRadius="11" Padding="9,4"><TextBlock Text="Beta" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="GPL-3.0" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="Rust 0.3.0" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="sing-box 1.14.10" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border></StackPanel></StackPanel></StackPanel>
+                </StackPanel>
+              </Border>
+              <Border Classes="card" CornerRadius="26" Padding="24,18">
+                <StackPanel>
+                  <TextBlock Classes="eyebrow" Text="СОСТАВ И ЛИЦЕНЗИИ"/>
+                  <Grid ColumnDefinitions="150,*" RowDefinitions="Auto,1,Auto,1,Auto,1,Auto,1,Auto" Margin="0,10,0,0">
+                    <TextBlock Text="VPN-ядро" FontSize="10.5" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,9"/><TextBlock Grid.Column="1" Text="sing-box 1.14.10 (libbox, Go) — GPL-3.0" FontSize="10.5" Foreground="{DynamicResource TEXT_PRIMARY}" Margin="0,9"/>
+                    <Border Grid.Row="1" Grid.ColumnSpan="2" Classes="line"/><TextBlock Grid.Row="2" Text="Логика" FontSize="10.5" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,9"/><TextBlock Grid.Row="2" Grid.Column="1" Text="artisha-core-rs 0.3.0 · Rust C-ABI — разбор подписок, сборка конфига" FontSize="10.5" Foreground="{DynamicResource TEXT_PRIMARY}" Margin="0,9"/>
+                    <Border Grid.Row="3" Grid.ColumnSpan="2" Classes="line"/><TextBlock Grid.Row="4" Text="Интерфейс" FontSize="10.5" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,9"/><TextBlock Grid.Row="4" Grid.Column="1" Text="Avalonia 11 · дизайн Artisha Connect · шрифт Manrope (OFL)" FontSize="10.5" Foreground="{DynamicResource TEXT_PRIMARY}" Margin="0,9"/>
+                    <Border Grid.Row="5" Grid.ColumnSpan="2" Classes="line"/><TextBlock Grid.Row="6" Text="Данные" FontSize="10.5" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,9"/><TextBlock Grid.Row="6" Grid.Column="1" Text="Хранятся локально: %APPDATA%\ArtishaConnectLab" FontSize="10.5" Foreground="{DynamicResource TEXT_PRIMARY}" Margin="0,9"/>
+                    <Border Grid.Row="7" Grid.ColumnSpan="2" Classes="line"/><TextBlock Grid.Row="8" Text="Обновления" FontSize="10.5" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,9"/><TextBlock Grid.Row="8" Grid.Column="1" Text="OTA · singularitypage/ArtishaConnect-Desktop · установщик EXE" FontSize="10.5" Foreground="{DynamicResource TEXT_PRIMARY}" Margin="0,9"/>
+                  </Grid>
+                  <TextBlock TextWrapping="Wrap" FontSize="10" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,8,0,0" Text="Artisha Connect — самостоятельный проект. Не является форком Hiddify или Throne; использует открытый sing-box и собственное ядро artisha-core. Полный текст лицензии и NOTICE — в папке приложения."/>
+                </StackPanel>
+              </Border>
+              <Border Classes="card" CornerRadius="26" Padding="24,18">
+                <StackPanel><TextBlock Classes="eyebrow" Text="ВОЗМОЖНОСТИ ПК-ВЕРСИИ"/><TextBlock TextWrapping="Wrap" FontSize="10.5" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,8,0,0" Text="Системный прокси Windows · sing-box mixed HTTP/SOCKS5 · подписки и импорт файлов/share-ссылок · Rust-парсер sing-box/Xray JSON и WireGuard .conf · авто-выбор сервера · умная/глобальная маршрутизация, обход РФ и блокировка рекламы · пинг серверов · журнал · монитор ОЗУ · трей. TUN-режим доступен в «Защите»."/></StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </ScrollViewer>
       </Grid>
-    </ScrollViewer>
+    </Grid>
   </Grid>
 </Window>

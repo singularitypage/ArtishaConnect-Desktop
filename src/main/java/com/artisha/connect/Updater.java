@@ -68,7 +68,8 @@ public final class Updater {
             this.manualCheck = manual;
             phase = Phase.CHECKING; error = null; fire();
             try {
-                String body = httpText(manifestUrl, 256 * 1024);
+                String source = Experimental.isAvaloniaEnabled() ? Experimental.AVALONIA_MANIFEST_URL : manifestUrl;
+                String body = httpText(source, 256 * 1024);
                 Manifest m = parseManifest(body);
                 if (m.versionCode > AppInfo.VERSION_CODE) {
                     manifest = m; phase = Phase.AVAILABLE;
