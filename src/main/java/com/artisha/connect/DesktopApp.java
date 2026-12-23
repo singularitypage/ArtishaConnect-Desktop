@@ -5,6 +5,7 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 import javax.swing.WindowConstants;
 import java.awt.AWTException;
+import java.awt.Frame;
 import java.awt.Image;
 import java.awt.MenuItem;
 import java.awt.PopupMenu;
@@ -22,6 +23,7 @@ public final class DesktopApp {
     private DesktopApp() {}
 
     public static void launch(Store store) {
+        Theme.apply(store.data.settings.themeMode, store.data.settings.experimentalDesign);
         Theme.installDarkUiDefaults();
         Engine engine = new Engine(store);
         final JFrame frame = new JFrame("Artisha Connect — Windows · Beta");
@@ -45,6 +47,7 @@ public final class DesktopApp {
             if (!exiting.compareAndSet(false, true)) return;
             try { engine.shutdown(); } catch (Exception ignored) {}
             if (trayHolder[0] != null) { try { SystemTray.getSystemTray().remove(trayHolder[0]); } catch (Exception ignored) {} }
+            SingleInstance.close();
             frame.dispose();
             System.exit(0);
         };
@@ -52,6 +55,11 @@ public final class DesktopApp {
             @Override public void openImport() { showImport(frame, root, store, engine); }
             @Override public void exit() { exit.run(); }
         });
+        if (!SingleInstance.becomePrimary(() -> restoreExistingWindow(frame))) {
+            try { engine.shutdown(); } catch (Exception ignored) {}
+            frame.dispose();
+            return;
+        }
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         frame.addWindowListener(new WindowAdapter() {
             @Override public void windowClosing(WindowEvent e) { exit.run(); }
@@ -64,7 +72,7 @@ public final class DesktopApp {
                 tray.setImageAutoSize(true);
                 PopupMenu menu = new PopupMenu();
                 MenuItem open = new MenuItem("Открыть Artisha Connect");
-                open.addActionListener(e -> SwingUtilities.invokeLater(() -> { frame.setVisible(true); frame.setExtendedState(JFrame.NORMAL); frame.toFront(); frame.requestFocus(); }));
+                open.addActionListener(e -> SwingUtilities.invokeLater(() -> restoreExistingWindow(frame)));
                 MenuItem connect = new MenuItem("Подключиться / отключиться");
                 connect.addActionListener(e -> engine.toggleAsync());
                 MenuItem quit = new MenuItem("Выход");
@@ -80,6 +88,14 @@ public final class DesktopApp {
         frame.setVisible(true);
         updater.checkAsync(false);
         if (store.data.settings.autoConnect && store.data.selectedProfile() != null) engine.connectAsync();
+    }
+
+    private static void restoreExistingWindow(JFrame frame) {
+        if (!frame.isVisible()) frame.setVisible(true);
+        int state = frame.getExtendedState();
+        frame.setExtendedState(state & ~Frame.ICONIFIED);
+        frame.toFront();
+        frame.requestFocus();
     }
 
     private static void showImport(JFrame frame, RootView root, Store store, Engine engine) {

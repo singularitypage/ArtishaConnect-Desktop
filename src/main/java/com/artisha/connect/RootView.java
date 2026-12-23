@@ -91,6 +91,9 @@ public final class RootView extends JPanel {
     private int backdropCacheW = -1, backdropCacheH = -1;
     private final ScheduledExecutorService memoryExecutor;
     private Timer timer;
+    private volatile Engine.Phase lastEnginePhase = Engine.Phase.DISCONNECTED;
+    private volatile long phaseStartNanos = System.nanoTime();
+    private long lastConnectedFrame, lastSnowFrame, lastToastFrame;
     private JFrameHost host; // optional callback bridge for dialog / exit / tray
     private Updater updater;
     private Updater.Phase lastUpdatePhase = Updater.Phase.IDLE;
@@ -159,7 +162,12 @@ public final class RootView extends JPanel {
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
         addMouseWheelListener(mouse);
-        engine.addListener(() -> { if (live) SwingUtilities.invokeLater(() -> { if (isShowing()) repaint(); }); });
+        lastEnginePhase = engine.phase();
+        engine.addListener(() -> {
+            Engine.Phase nowPhase = engine.phase();
+            if (nowPhase != lastEnginePhase) { lastEnginePhase = nowPhase; phaseStartNanos = System.nanoTime(); }
+            if (live) SwingUtilities.invokeLater(() -> { if (isShowing()) repaint(); });
+        });
         memoryExecutor = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "artisha-memory"); t.setDaemon(true); return t; });
         if (live) {
             memoryExecutor.scheduleAtFixedRate(() -> {
@@ -171,14 +179,25 @@ public final class RootView extends JPanel {
                     SwingUtilities.invokeLater(this::repaint);
                 } catch (Throwable ignored) {}
             }, 0, 2, TimeUnit.SECONDS);
-            // The old 50 ms timer repainted the complete heavy UI 20 times a second forever. Snow
-            // is the only ambient animation: ~12 fps, paused when the window is hidden/minimized,
-            // and no repaint at all after the winter season (except a pending toast expiring).
-            timer = new Timer(80, e -> {
+            // One adaptive clock: 60 fps while connecting/disconnecting (smooth ring animation),
+            // 25 fps for the connected pulse, ~12 fps for slow snow when idle, and zero paints when
+            // the window is hidden or the screen is static.
+            timer = new Timer(16, e -> {
                 if (!live || !isShowing()) return;
-                boolean toastAlive = toast != null && System.currentTimeMillis() <= toastUntil;
-                if (snowActive() || toastAlive) repaint();
-                else if (toast != null) { toast = null; repaint(); }
+                long now = System.currentTimeMillis();
+                Engine.Phase ph = engine.phase();
+                if (ph == Engine.Phase.CONNECTING || ph == Engine.Phase.DISCONNECTING) { repaint(); return; }
+                if (ph == Engine.Phase.CONNECTED) {
+                    if (now - lastConnectedFrame >= 40) { lastConnectedFrame = now; repaint(); }
+                    return;
+                }
+                boolean toastAlive = toast != null && now <= toastUntil;
+                if (toastAlive) {
+                    if (now - lastToastFrame >= 80) { lastToastFrame = now; repaint(); }
+                    return;
+                }
+                if (toast != null) { toast = null; repaint(); return; }
+                if (snowActive() && now - lastSnowFrame >= 80) { lastSnowFrame = now; repaint(); }
             });
             timer.start();
         }
@@ -201,6 +220,15 @@ public final class RootView extends JPanel {
     void wheelForTest(int x, int y, int rotation) { onWheel(x, y, rotation); }
 
     public void setHost(JFrameHost host) { this.host = host; }
+    /** Re-reads themeMode/experimentalDesign from settings and invalidates cached scenery. */
+    void reapplyTheme() {
+        Theme.apply(store.data.settings.themeMode, store.data.settings.experimentalDesign);
+        Theme.installDarkUiDefaults();
+        setBackground(Theme.BG);
+        backdropCache = null; backdropCacheW = -1; backdropCacheH = -1;
+        updateCursor();
+        repaint();
+    }
     public void setUpdater(Updater updater) {
         this.updater = updater;
         if (updater != null) updater.addListener(() -> SwingUtilities.invokeLater(() -> {
@@ -364,7 +392,7 @@ public final class RootView extends JPanel {
         paintUpdateStatusBar(g);
         paintToast(g);
         paintWindowControls(g);
-        g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, 0.20f));
+        g.setColor(Theme.alpha(Theme.OUTLINE, 0.55f));
         g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
         g.dispose();
     }
@@ -375,15 +403,15 @@ public final class RootView extends JPanel {
             BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
             Graphics2D bg = img.createGraphics();
             Ui.antialias(bg);
-            bg.setPaint(new GradientPaint(0, 0, new Color(7, 20, 35), w, h, new Color(4, 11, 20)));
+            bg.setPaint(new GradientPaint(0, 0, Theme.BACKDROP_TOP, w, h, Theme.BACKDROP_BOTTOM));
             bg.fillRect(0, 0, w, h);
-            bg.setColor(new Color(24, 64, 94, 34));
+            bg.setColor(Theme.GRID_LINE);
             for (int x = 0; x < w; x += 52) bg.drawLine(x, 0, x, h);
             for (int y = 0; y < h; y += 52) bg.drawLine(0, y, w, y);
             try {
-                bg.setPaint(new RadialGradientPaint(new Point(160, 20), 620f, new float[]{0f, 1f}, new Color[]{new Color(28, 156, 242, 44), new Color(28, 156, 242, 0)}));
+                bg.setPaint(new RadialGradientPaint(new Point(160, 20), 620f, new float[]{0f, 1f}, new Color[]{Theme.GLOW_ONE, Theme.alpha(Theme.ACCENT, 0f)}));
                 bg.fillRect(0, 0, w, h);
-                bg.setPaint(new RadialGradientPaint(new Point(w - 80, 160), 520f, new float[]{0f, 1f}, new Color[]{new Color(99, 216, 255, 24), new Color(99, 216, 255, 0)}));
+                bg.setPaint(new RadialGradientPaint(new Point(w - 80, 160), 520f, new float[]{0f, 1f}, new Color[]{Theme.GLOW_TWO, Theme.alpha(Theme.ACCENT_SECONDARY, 0f)}));
                 bg.fillRect(SIDEBAR_W, 0, w - SIDEBAR_W, h);
             } catch (Exception ignored) {}
             bg.dispose();
@@ -394,7 +422,7 @@ public final class RootView extends JPanel {
 
     private void paintSidebar(Graphics2D g) {
         int h = getHeight();
-        g.setPaint(new GradientPaint(0, 0, new Color(7, 20, 35), 0, h, new Color(3, 10, 19)));
+        g.setPaint(new GradientPaint(0, 0, Theme.SIDEBAR_TOP, 0, h, Theme.SIDEBAR_BOTTOM));
         g.fillRect(0, 0, SIDEBAR_W, h);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(SIDEBAR_W - 1, 0, SIDEBAR_W - 1, h);
         if (icon != null) Ui.drawImage(g, icon, 22, 26, 46, 46);
@@ -412,7 +440,13 @@ public final class RootView extends JPanel {
         for (int i = 0; i < labels.length; i++) {
             boolean active = page == pages[i] || (pages[i] == Page.MORE && (page == Page.LOGS || page == Page.LEGAL || page == Page.ABOUT));
             boolean hover = isHover(16, y, 204, 46);
-            if (active) { Ui.fillRound(g, 16, y, 204, 46, 15, Theme.ACCENT_SOFT); Ui.strokeRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.ACCENT, 0.42f), 1f); Ui.fillRound(g, 16, y + 12, 3, 22, 2, Theme.ACCENT_SECONDARY); }
+            if (active) {
+                Ui.fillRound(g, 16, y, 204, 46, 15, Theme.ACCENT_SOFT);
+                if (!Theme.isDiscord()) {
+                    Ui.strokeRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.ACCENT, 0.42f), 1f);
+                    Ui.fillRound(g, 16, y + 12, 3, 22, 2, Theme.ACCENT_SECONDARY);
+                }
+            }
             else if (hover) Ui.fillRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.SURFACE_HIGH, 0.55f));
             Ui.icon(g, icons[i], 34, y + 12, 22, active ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY, 1.7f);
             Ui.text(g, labels[i], 68, y + 11, active ? Theme.bold(13.5f) : Theme.semibold(13.5f), active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
@@ -450,9 +484,13 @@ public final class RootView extends JPanel {
 
         int bottom = h - 76;
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, bottom - 16, SIDEBAR_W - 22, bottom - 16);
-        Ui.text(g, "Artisha Connect " + AppInfo.VERSION_NAME + " · ПК", 26, bottom - 8, Theme.medium(10.2f), Theme.TEXT_SECONDARY);
-        int betaW = Ui.pill(g, "Beta", 26, bottom + 22, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
-        Ui.text(g, "GPL-3.0 · © 2026 Artisha", 26 + betaW + 10, bottom + 15, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        Font footerFont = Theme.medium(10.2f);
+        Ui.text(g, "Artisha Connect " + AppInfo.VERSION_NAME + " · ПК", 26, bottom - 8, footerFont, Theme.TEXT_SECONDARY);
+        // Beta sits exactly under the second word of the bottom brand, not floating at the left edge.
+        float connectCenter = 26 + Ui.width(g, "Artisha ", footerFont) + Ui.width(g, "Connect", footerFont) / 2f;
+        float betaPillW = Ui.width(g, "Beta", Theme.bold(10)) + 22;
+        Ui.pill(g, "Beta", connectCenter - betaPillW / 2f, bottom + 25, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
+        Ui.textCentered(g, "GPL-3.0 · © 2026 Artisha", SIDEBAR_W / 2f, bottom + 38, Theme.regular(9.3f), Theme.TEXT_TERTIARY);
     }
 
     private boolean snowActive() {
@@ -470,7 +508,7 @@ public final class RootView extends JPanel {
             float yy = ((f.phase + elapsed * f.speed / 180f) % 1f) * getHeight();
             float xx = f.x * getWidth() + (float) Math.sin(elapsed * 0.4f + i) * f.sway;
             float radius = Math.max(0.7f, f.radius);
-            Color col = new Color(230, 245, 255, (int) (f.alpha * 255));
+            Color col = Theme.alpha(Theme.SNOW, f.alpha);
             g.setColor(col);
             if (f.star == 1) {
                 Ui.icon(g, "snow", xx - radius * 4, yy - radius * 4, radius * 8, col, 0.85f);
@@ -490,7 +528,7 @@ public final class RootView extends JPanel {
         for (String line : lines) boxW = Math.max(boxW, Ui.width(g, line, font));
         boxW = Math.min(maxW, boxW + 32);
         int x = SIDEBAR_W + (w - SIDEBAR_W - boxW) / 2; int y = getHeight() - boxH - 24 - (isUpdateBannerActive() ? 88 : 0);
-        Ui.fillRound(g, x, y, boxW, boxH, 16, new Color(9, 28, 44, 246));
+        Ui.fillRound(g, x, y, boxW, boxH, 16, Theme.TOAST_BG);
         Ui.strokeRound(g, x, y, boxW, boxH, 16, toastError ? Theme.alpha(Theme.DANGER, 0.6f) : Theme.alpha(Theme.ACCENT, 0.5f), 1f);
         int ty = y + 10;
         for (String line : lines) { Ui.textCentered(g, line, x + boxW / 2f, ty, font, toastError ? Theme.DANGER : Theme.TEXT_PRIMARY); ty += lineH; }
@@ -513,7 +551,7 @@ public final class RootView extends JPanel {
             Font f = Theme.semibold(10.5f);
             int tw = Ui.width(g, label, f);
         int pillW = tw + 40; int px = w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - pillW; int py = 35;
-            Ui.fillRound(g, px, py, pillW, 30, 15, new Color(9, 27, 43, 235));
+            Ui.fillRound(g, px, py, pillW, 30, 15, Theme.CHIP_BG);
             Ui.strokeRound(g, px, py, pillW, 30, 15, Theme.alpha(color, 0.30f), 1f);
             g.setColor(color); g.fill(new Ellipse2D.Float(px + 13, py + 11, 7, 7));
             Ui.text(g, label, px + 27, py + 6, f, color);
@@ -565,44 +603,53 @@ public final class RootView extends JPanel {
         Models.Profile selected = engine.connectedProfileId().isEmpty() ? store.data.selectedProfile() : store.data.findProfile(engine.connectedProfileId());
         boolean connected = ph == Engine.Phase.CONNECTED;
         boolean connecting = ph == Engine.Phase.CONNECTING || ph == Engine.Phase.DISCONNECTING;
-        Ui.fillRoundGradient(g, x, y, w, h, 30, new Color(15, 44, 71), new Color(7, 24, 42));
-        Ui.strokeRound(g, x, y, w, h, 30, new Color(28, 75, 108), 1.2f);
+        Ui.fillRoundGradient(g, x, y, w, h, 30, Theme.HERO_TOP, Theme.HERO_BOTTOM);
+        Ui.strokeRound(g, x, y, w, h, 30, Theme.HERO_BORDER, 1.2f);
         int cx = x + w / 2, cy = y + 187, r = 96; int stroke = 20;
-        long t = System.currentTimeMillis();
+        float elapsed = (float) Math.max(0L, System.nanoTime() - phaseStartNanos) / 1_000_000_000f;
         if (connected) {
             try {
-                float pulse = 0.10f + 0.05f * (float) Math.sin(t / 700.0);
-                g.setPaint(new RadialGradientPaint(new Point(cx, cy), 158f, new float[]{0f, 0.55f, 1f}, new Color[]{new Color(45, 155, 255, (int) (pulse * 255)), new Color(45, 155, 255, (int) (pulse * 120)), new Color(45, 155, 255, 0)}));
+                float pulse = 0.10f + 0.05f * (float) Math.sin(elapsed * 1.1f);
+                g.setPaint(new RadialGradientPaint(new Point(cx, cy), 158f, new float[]{0f, 0.55f, 1f}, new Color[]{Theme.alpha(Theme.ACCENT, pulse), Theme.alpha(Theme.ACCENT, pulse * 0.47f), Theme.alpha(Theme.ACCENT, 0f)}));
                 g.fill(new Ellipse2D.Float(cx - 158, cy - 158, 316, 316));
             } catch (Exception ignored) {}
         }
-        g.setColor(new Color(15, 38, 60)); g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setColor(Theme.HERO_TRACK); g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(new Ellipse2D.Float(cx - r, cy - r, r * 2f, r * 2f));
         if (connected) {
             int segments = 80; float start = -90f;
             for (int i = 0; i < segments; i++) {
                 float a0 = start + i * (360f / segments), a1 = a0 + (360f / segments) + 0.8f;
                 float k = i / (float) segments;
-                Color c = new Color((int) (45 + (97 - 45) * k), (int) (155 + (216 - 155) * k), 255);
+                Color c = new Color((int) (Theme.ACCENT.getRed() + (Theme.ACCENT_SECONDARY.getRed() - Theme.ACCENT.getRed()) * k), (int) (Theme.ACCENT.getGreen() + (Theme.ACCENT_SECONDARY.getGreen() - Theme.ACCENT.getGreen()) * k), (int) (Theme.ACCENT.getBlue() + (Theme.ACCENT_SECONDARY.getBlue() - Theme.ACCENT.getBlue()) * k));
                 g.setColor(c); g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, a0, a1 - a0, java.awt.geom.Arc2D.OPEN));
             }
             // subtle breathing arc like the mobile ring
-            float pulse = (float) (Math.sin(t / 800.0) * 0.5 + 0.5);
+            float pulse = (float) (Math.sin(elapsed * 1.25f) * 0.5 + 0.5);
             g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, 0.35f + 0.4f * pulse));
             g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.draw(new java.awt.geom.Arc2D.Float(cx - r + stroke / 2f, cy - r + stroke / 2f, (r - stroke / 2f) * 2f, (r - stroke / 2f) * 2f, 210, 70, java.awt.geom.Arc2D.OPEN));
         } else if (connecting) {
-            float angle = (t % 1500L) / 1500f * 360f;
-            g.setPaint(new GradientPaint(cx - r, cy - r, Theme.ACCENT, cx + r, cy + r, Theme.ACCENT_SECONDARY));
+            // Indeterminate but continuous: a long gradient comet with a softer trailing arc.
+            // phaseStartNanos resets on every transition, so the motion starts without a jump.
+            float angle = (ph == Engine.Phase.DISCONNECTING ? -1f : 1f) * elapsed * 250f;
+            float fade = Math.min(1f, elapsed / 0.25f);
+            float sweep = 94f + 7f * (float) Math.sin(elapsed * 2.6f);
+            g.setPaint(new GradientPaint(cx - r, cy - r, Theme.alpha(Theme.ACCENT, 0.55f + 0.45f * fade), cx + r, cy + r, Theme.alpha(Theme.ACCENT_SECONDARY, 0.55f + 0.45f * fade)));
             g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, angle, 95, java.awt.geom.Arc2D.OPEN));
+            g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, angle, sweep, java.awt.geom.Arc2D.OPEN));
+            g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, 0.30f * fade));
+            g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, angle - 42f, 34f, java.awt.geom.Arc2D.OPEN));
         }
         // inner disc
-        g.setColor(new Color(7, 23, 38)); g.fill(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
+        g.setColor(Theme.HERO_INNER); g.fill(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
         g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, connected ? 0.5f : 0.22f)); g.setStroke(new BasicStroke(1.2f));
         g.draw(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
-        if (connected || connecting) Ui.icon(g, connected ? "shieldCheck" : "shield", cx - 27, cy - 29, 54, connected ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY, 2.4f);
+        if (connected || connecting) {
+            Color iconColor = connected ? Theme.ACCENT_SECONDARY : Theme.alpha(Theme.TEXT_SECONDARY, 0.62f + 0.30f * (float) (0.5 + 0.5 * Math.sin(elapsed * 3.2f)));
+            Ui.icon(g, connected ? "shieldCheck" : "shield", cx - 27, cy - 29, 54, iconColor, 2.4f);
+        }
         else Ui.icon(g, "power", cx - 28, cy - 30, 56, ph == Engine.Phase.ERROR ? Theme.DANGER : Theme.TEXT_SECONDARY, 2.5f);
         final int hotR = 114;
         addHotspot(cx - hotR, cy - hotR, hotR * 2, hotR * 2, this::powerAction);
@@ -727,7 +774,7 @@ public final class RootView extends JPanel {
             Ui.textCentered(g, "Пока нет серверов", x + w / 2f, cy + 52, Theme.bold(16), Theme.TEXT_PRIMARY);
             Ui.textCentered(g, "Импортируйте подписку, share-ссылку или конфиг", x + w / 2f, cy + 80, Theme.regular(11.5f), Theme.TEXT_SECONDARY);
             int bw = 196; int bx = x + (w - bw) / 2; int by = cy + 108;
-            Ui.fillRoundGradient(g, bx, by, bw, 42, 14, Theme.ACCENT, new Color(58, 137, 255));
+            Ui.fillRoundGradient(g, bx, by, bw, 42, 14, Theme.ACCENT, Theme.PRIMARY_END);
             Ui.textCentered(g, "Импортировать", x + w / 2f, by + 12, Theme.semibold(12), Color.WHITE);
             addHotspot(bx, by, bw, 42, () -> { if (host != null) host.openImport(); });
             return;
@@ -851,10 +898,10 @@ public final class RootView extends JPanel {
             boolean hover = isHover(bx, by, bw, bh);
             float cx = bx + bw / 2f, cy = by + bh / 2f;
             if (hover) {
-                if (i == 2) Ui.fillRound(g, bx, by, bw, bh, 10, new Color(208, 64, 82));
+                if (i == 2) Ui.fillRound(g, bx, by, bw, bh, 10, Theme.WINDOW_CLOSE_HOVER);
                 else Ui.fillRound(g, bx, by, bw, bh, 10, Theme.alpha(Theme.ACCENT, 0.24f));
             }
-            Color fg = hover ? Color.WHITE : (i == 2 ? new Color(216, 229, 241) : new Color(184, 210, 232));
+            Color fg = hover ? Color.WHITE : (i == 2 ? Theme.WINDOW_GLYPH_CLOSE : Theme.WINDOW_GLYPH);
             if (i == 0) {
                 g.setColor(fg);
                 g.setStroke(new BasicStroke(1.45f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
@@ -1298,6 +1345,22 @@ public final class RootView extends JPanel {
         int y = 112 - sc;
         Models.Settings s = store.data.settings;
 
+        Ui.fillRound(g, x, y, cw, 164, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 164, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ОФОРМЛЕНИЕ", x + 2, y);
+        paintToggleRow(g, x + 18, y + 34, cw - 36, "Экспериментальный Discord-дизайн", "Плоские панели без лишних рамок, мягкие скругления, фирменные акценты Artisha", s.experimentalDesign, true, () -> {
+            store.data.settings.experimentalDesign = !store.data.settings.experimentalDesign;
+            store.save(); reapplyTheme();
+            toast(store.data.settings.experimentalDesign ? "Включён экспериментальный Discord-дизайн" : "Возвращён классический дизайн Artisha", false);
+        });
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 94, x + cw - 18, y + 94);
+        paintToggleRow(g, x + 18, y + 96, cw - 36, "Светлая тема", "Гармоничная белая палитра для классического и экспериментального дизайна", "LIGHT".equalsIgnoreCase(s.themeMode), true, () -> {
+            store.data.settings.themeMode = "LIGHT".equalsIgnoreCase(store.data.settings.themeMode) ? "DARK" : "LIGHT";
+            store.save(); reapplyTheme();
+            toast("LIGHT".equalsIgnoreCase(store.data.settings.themeMode) ? "Включена светлая тема" : "Включена тёмная тема", false);
+        });
+        y += 182;
+
         Ui.fillRound(g, x, y, cw, 240, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, 240, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ДИАГНОСТИКА", x + 2, y);
@@ -1371,7 +1434,7 @@ public final class RootView extends JPanel {
                 for (int i = 0; i < Math.min(notes.size(), 4); i++) { Ui.text(g, notes.get(i), x + 20, ny, Theme.regular(10.8f), Theme.TEXT_SECONDARY); ny += 17; }
                 int bw = 224, bx = x + 18, by = y + h - 54;
                 boolean hov = isHover(bx, by, bw, 38);
-                Ui.fillRoundGradient(g, bx, by, bw, 38, 13, hov ? new Color(66, 171, 255) : Theme.ACCENT, new Color(58, 137, 255));
+                Ui.fillRoundGradient(g, bx, by, bw, 38, 13, hov ? new Color(66, 171, 255) : Theme.ACCENT, Theme.PRIMARY_END);
                 Ui.icon(g, "download", bx + 14, by + 11, 16, Color.WHITE, 1.8f);
                 Ui.text(g, "Скачать и установить", bx + 39, by + 10, Theme.semibold(11.7f), Color.WHITE);
                 addScrolledHotspot(bx, by, bw, 38, this::updateAction);
@@ -1441,7 +1504,7 @@ public final class RootView extends JPanel {
         long done = ready ? total : Math.min(updater.downloadedBytes(), total);
         float frac = ready ? 1f : Math.min(1f, done / (float) total);
         int percent = Math.max(0, Math.min(100, (int) Math.round(frac * 100)));
-        Ui.fillRound(g, barX, barY, barW, barH, 18, new Color(8, 25, 42, 248));
+        Ui.fillRound(g, barX, barY, barW, barH, 18, Theme.STATUS_BAR_BG);
         Ui.strokeRound(g, barX, barY, barW, barH, 18, Theme.alpha(ready ? Theme.CONNECTED : Theme.ACCENT, 0.55f), 1.2f);
         Ui.icon(g, ready ? "refresh" : "download", barX + 18, barY + 16, 22, ready ? Theme.CONNECTED : Theme.ACCENT_SECONDARY, 1.8f);
         String name = m == null ? "" : m.versionName;

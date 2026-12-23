@@ -30,6 +30,7 @@ public final class Ui {
     }
 
     public static Shape roundRect(double x, double y, double w, double h, double radius) {
+        if (Theme.isDiscord() && radius >= 16) radius *= 0.62;
         return new RoundRectangle2D.Double(x, y, w, h, radius * 2, radius * 2);
     }
 
@@ -47,6 +48,7 @@ public final class Ui {
     }
 
     public static void strokeRound(Graphics2D g, double x, double y, double w, double h, double r, Color color, float width) {
+        if (Theme.isDiscord() && (Theme.OUTLINE_SOFT.equals(color) || Theme.OUTLINE.equals(color))) return;
         g.setColor(color); g.setStroke(new BasicStroke(width));
         g.draw(roundRect(x + width / 2, y + width / 2, w - width, h - width, Math.max(0, r - width / 2)));
     }
@@ -115,12 +117,15 @@ public final class Ui {
 
     public static int pill(Graphics2D g, String label, float x, float centerY, Font font, Color fg, Color bg) {
         int tw = width(g, label, font);
-        int fmh = g.getFontMetrics(font).getHeight();
-        float h = Math.max(22, fmh + 8);
+        FontMetrics fm = g.getFontMetrics(font);
+        float h = Math.max(22, fm.getAscent() + fm.getDescent() + 8);
         float w = tw + 22;
         float top = centerY - h / 2;
         fillRound(g, x, top, w, h, h / 2, bg);
-        text(g, label, x + 11, top + (h - fmh) / 2f + 1, font, fg);
+        // Draw by baseline using actual cap metrics instead of FontMetrics.getHeight(), which
+        // includes leading and shifted the label slightly downward inside the pill.
+        g.setFont(font); g.setColor(fg);
+        g.drawString(label, x + (w - tw) / 2f, centerY + (fm.getAscent() - fm.getDescent()) / 2f);
         return (int) Math.ceil(w);
     }
 
@@ -128,7 +133,7 @@ public final class Ui {
         float r = 11f;
         if (checked) {
             g.setColor(accent); g.fill(new Ellipse2D.Double(cx - r, cy - r, r * 2, r * 2));
-            g.setColor(new Color(3, 16, 28));
+            g.setColor(Theme.ON_ACCENT);
             g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             Path2D p = new Path2D.Float(); p.moveTo(cx - 5, cy + 0.3); p.lineTo(cx - 1.2, cy + 4); p.lineTo(cx + 5.2, cy - 4.2); g.draw(p);
         } else {

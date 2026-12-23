@@ -169,6 +169,7 @@ public final class Models {
         public String connectionMode = "PROXY"; // PROXY (system proxy) or TUN (full VPN adapter)
         public Map<String, String> processRules = new LinkedHashMap<>(); // exe name (lowercase) -> direct | proxy
         public String themeMode = "DARK";
+        public boolean experimentalDesign = false;
 
         public Map<String, Object> toPersistJson() {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -176,6 +177,7 @@ public final class Models {
             m.put("routingMode", routingMode); m.put("bypassRu", bypassRu); m.put("blockAds", blockAds);
             m.put("autoConnect", autoConnect); m.put("autoSelectServer", autoSelectServer);
             m.put("killSwitch", killSwitch); m.put("showMemoryUsage", showMemoryUsage); m.put("themeMode", themeMode);
+            m.put("experimentalDesign", experimentalDesign);
             m.put("connectionMode", connectionMode);
             m.put("processRules", new LinkedHashMap<String, Object>(processRules));
             return m;
@@ -200,6 +202,7 @@ public final class Models {
                 if ("direct".equals(action) || "proxy".equals(action)) s.processRules.put(e.getKey().toLowerCase(java.util.Locale.US), action);
             }
             String tm = Json.str(m.get("themeMode")); if (!tm.isEmpty()) s.themeMode = tm;
+            s.experimentalDesign = Json.bool(m.get("experimentalDesign"));
             return s;
         }
     }

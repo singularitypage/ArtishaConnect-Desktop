@@ -16,6 +16,7 @@ public final class Screenshots {
 
     public static void render(Path outDir) throws Exception {
         System.setProperty("java.awt.headless", "true");
+        Theme.apply("DARK", false);
         Files.createDirectories(outDir);
         Path temp;
         try { temp = Files.createTempDirectory(outDir.toAbsolutePath().getParent(), "artisha-desktop-shots-"); }
@@ -57,7 +58,7 @@ public final class Screenshots {
         render(view, outDir.resolve("09-home-disconnected.png"));
         Updater updater = new Updater(store);
         Updater.Manifest update = new Updater.Manifest();
-        update.versionName = "1.0.10-beta"; update.versionCode = 11; update.sizeBytes = 78_193_664L;
+        update.versionName = "1.0.11-beta"; update.versionCode = 12; update.sizeBytes = 78_193_664L;
         update.notes = "Статус-бар загрузки обновлений и автоматическая установка с перезапуском.";
         view.setUpdater(updater);
         view.setPage(RootView.Page.MORE);
@@ -66,6 +67,20 @@ public final class Screenshots {
         updater.setDemoStateForScreenshots(Updater.Phase.READY_TO_INSTALL, update, update.sizeBytes, update.sizeBytes, 0);
         render(view, outDir.resolve("12-update-ready.png"));
         updater.setDemoStateForScreenshots(Updater.Phase.IDLE, null, 0, 0, 0);
+        // Theme/variant previews: Discord-inspired dark and light, plus the classic light palette.
+        engine.setDemoState(Engine.Phase.CONNECTED, selectedId, System.currentTimeMillis() - 22_998_000L, 5_100_000L, 1_013_000L, 6_849_000_000L, 1_024_000_000L);
+        store.data.settings.experimentalDesign = true; store.data.settings.themeMode = "DARK"; view.reapplyTheme();
+        view.setPage(RootView.Page.HOME); render(view, outDir.resolve("13-discord-home.png"));
+        view.setPage(RootView.Page.MORE); render(view, outDir.resolve("14-discord-more.png"));
+        view.setPage(RootView.Page.PROTECTION); render(view, outDir.resolve("18-discord-dark-protection.png"));
+        store.data.settings.themeMode = "LIGHT"; view.reapplyTheme();
+        view.setPage(RootView.Page.HOME); render(view, outDir.resolve("15-discord-light-home.png"));
+        view.setPage(RootView.Page.MORE); render(view, outDir.resolve("16-discord-light-more.png"));
+        view.setPage(RootView.Page.PROTECTION); render(view, outDir.resolve("19-discord-light-protection.png"));
+        store.data.settings.experimentalDesign = false; view.reapplyTheme();
+        view.setPage(RootView.Page.HOME); render(view, outDir.resolve("17-classic-light-home.png"));
+        store.data.settings.themeMode = "DARK"; view.reapplyTheme();
+        view.setPage(RootView.Page.HOME);
         System.out.println("SCREENSHOTS_OK " + outDir.toAbsolutePath());
     }
 
@@ -84,6 +99,7 @@ public final class Screenshots {
      */
     public static int scrollSelfCheck(Path dataDir) throws Exception {
         System.setProperty("java.awt.headless", "true");
+        Theme.apply("DARK", false);
         Path temp = dataDir.resolve("scroll-check-data");
         Files.createDirectories(temp);
         Store store = new Store(temp);

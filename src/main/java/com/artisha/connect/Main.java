@@ -36,6 +36,9 @@ public final class Main {
                 return;
             }
         }
+        // A shortcut/second EXE launch asks the already-running window to restore and exits
+        // immediately; no second JFrame, tray icon or engine process is created.
+        if (SingleInstance.notifyExisting()) return;
         SwingUtilities.invokeLater(() -> {
             try {
                 DesktopApp.launch(Store.defaultStore());
