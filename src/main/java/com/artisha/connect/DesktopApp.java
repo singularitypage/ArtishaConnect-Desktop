@@ -109,8 +109,10 @@ public final class DesktopApp {
                     SwingUtilities.invokeLater(() -> {
                         boolean active = engine.isActive();
                         store.addOrReplaceSubscription(sub, null);
+                        root.pruneLatencyToCurrentProfiles();
                         store.addLog(1, "Импортировано: " + sub.title + " · профилей " + sub.profiles.size() + (sub.local ? " · локально" : " · " + maskedHost(sub.url)));
-                        root.toast("Добавлено: " + sub.title + " · профилей " + sub.profiles.size(), false);
+                        String pickedName = store.data.selectedProfile() == null ? "" : " · выбран: " + store.data.selectedProfile().name;
+                        root.toast("Добавлено: " + sub.title + " · профилей " + sub.profiles.size() + pickedName, false);
                         if (active) engine.reconnectAsync();
                         root.repaint();
                     });

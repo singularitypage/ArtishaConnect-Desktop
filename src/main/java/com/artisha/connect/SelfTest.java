@@ -109,6 +109,11 @@ public final class SelfTest {
             check(store.data.selectedProfile() != null && store.data.selectedProfile().id.equals(sub.profiles.get(0).id), "First profile selected after import");
             Store reopened = new Store(tmp.resolve("data"));
             check(reopened.data.allProfiles().size() == 1 && reopened.data.settings.selectedProfileId.equals(store.data.settings.selectedProfileId), "Store persistence roundtrip");
+            Models.Subscription second = ImportService.importInput(link.replace("example.org", "example.net"), "Second");
+            Store twoSubs = new Store(tmp.resolve("data-two-subs"));
+            twoSubs.addOrReplaceSubscription(sub, null); twoSubs.addOrReplaceSubscription(second, null);
+            check(twoSubs.data.subscriptions.size() == 2 && twoSubs.data.settings.selectedProfileId.equals(second.profiles.get(0).id),
+                "Adding a new subscription selects its first profile even when an old subscription exists");
   reopened.data.settings.showMemoryUsage = true; reopened.data.settings.autoSelectServer = true; reopened.data.settings.newYearTheme = false; reopened.save();
   Store reopened2 = new Store(tmp.resolve("data"));
   check(reopened2.data.settings.showMemoryUsage && reopened2.data.settings.autoSelectServer && !reopened2.data.settings.newYearTheme, "New settings persisted");

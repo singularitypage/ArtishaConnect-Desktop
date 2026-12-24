@@ -188,6 +188,8 @@ public final class RootView extends JPanel {
                 try {
                     if (!live || !isShowing() || store == null || store.data == null) return;
                     if (!store.data.settings.pingWithoutVpn) return;
+                    Engine.Phase pingPhase = engine.phase();
+                    if (pingPhase == Engine.Phase.CONNECTING || pingPhase == Engine.Phase.CONNECTED || pingPhase == Engine.Phase.DISCONNECTING) return;
                     if (System.currentTimeMillis() - lastAutoPingAt < PING_AUTO_INTERVAL_MS) return;
                     lastAutoPingAt = System.currentTimeMillis();
                     startPing(true);
@@ -834,8 +836,20 @@ public final class RootView extends JPanel {
 
     private Integer bestLatency() {
         Integer best = null;
-        for (Integer v : latency.values()) if (v != null && v > 0 && (best == null || v < best)) best = v;
+        // Only current profiles count: after a subscription refresh/removal old latency entries
+        // must not leak into the main-page "best server" / ONLINE badge.
+        for (Models.Profile p : store.data.allProfiles()) {
+            Integer v = latency.get(p.id);
+            if (v != null && v > 0 && (best == null || v < best)) best = v;
+        }
         return best;
+    }
+
+    /** Drops latencies of profiles that no longer exist (refresh, remove or link replacement). */
+    public void pruneLatencyToCurrentProfiles() {
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        for (Models.Profile p : store.data.allProfiles()) ids.add(p.id);
+        latency.keySet().removeIf(id -> !ids.contains(id));
     }
 
     private void selectProfile(String id) {
@@ -857,6 +871,7 @@ public final class RootView extends JPanel {
 
     private void startPing(boolean quiet) {
         if (!pingRunning.compareAndSet(false, true)) return;
+        pruneLatencyToCurrentProfiles();
         List<Models.Profile> profiles = store.data.allProfiles();
         if (profiles.isEmpty()) {
             pingRunning.set(false);
@@ -869,6 +884,9 @@ public final class RootView extends JPanel {
             try {
                 for (Models.Profile p : profiles) {
                     if (!store.data.settings.pingWithoutVpn) break;
+                    if (store.data.findProfile(p.id) == null) continue;
+                    Engine.Phase ph = engine.phase();
+                    if (ph == Engine.Phase.CONNECTING || ph == Engine.Phase.CONNECTED || ph == Engine.Phase.DISCONNECTING) break;
                     String host = p.server; int port = p.port;
                     long started = System.nanoTime();
                     try (Socket s = new Socket()) { s.connect(new java.net.InetSocketAddress(host, port), 1600); latency.put(p.id, (int) Math.max(1, (System.nanoTime() - started) / 1_000_000)); }
@@ -1022,6 +1040,7 @@ public final class RootView extends JPanel {
                 List<Models.Profile> fresh = CoreService.parseText(d.text, sub.id);
                 Models.RemoteMeta meta = CoreService.parseRemoteMetadata(d.userinfo, d.updateInterval);
                 sub.profiles = fresh;
+                pruneLatencyToCurrentProfiles();
                 sub.usedBytes = meta.usedBytes; sub.totalBytes = meta.totalBytes; sub.expiresAt = meta.expiresAt; sub.updateIntervalHours = meta.updateIntervalHours;
                 sub.updatedAt = System.currentTimeMillis();
                 if (store.data.findProfile(store.data.settings.selectedProfileId) == null) store.data.settings.selectedProfileId = fresh.isEmpty() ? "" : fresh.get(0).id;
@@ -1030,7 +1049,10 @@ public final class RootView extends JPanel {
                 SwingUtilities.invokeLater(() -> { toast("Подписка обновлена: " + fresh.size() + " профилей", false); repaint(); });
                 if (engine.isActive()) engine.reconnectAsync();
             } catch (Exception e) {
-                SwingUtilities.invokeLater(() -> { toast("Не удалось обновить подписку: " + e.getMessage(), true); repaint(); });
+                String message = e.getMessage() == null ? e.toString() : e.getMessage();
+                if (message.contains("HTTP 404")) message += ". Ссылка устарела: получите новую в личном кабинете провайдера и добавьте её заново";
+                final String shown = message;
+                SwingUtilities.invokeLater(() -> { toast("Не удалось обновить подписку: " + shown, true); repaint(); });
             }
         }, "artisha-refresh");
         t.setDaemon(true); t.start();
@@ -1041,6 +1063,7 @@ public final class RootView extends JPanel {
         if (answer != javax.swing.JOptionPane.YES_OPTION) return;
         boolean active = engine.isActive();
         store.removeSubscription(sub.id);
+        pruneLatencyToCurrentProfiles();
         store.addLog(1, "Подписка удалена: " + sub.title);
         if (active) engine.disconnectAsync();
         scrolls.put(Page.LOCATIONS, 0);

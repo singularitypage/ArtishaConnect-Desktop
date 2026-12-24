@@ -102,7 +102,10 @@ public final class Store {
         for (int i = 0; i < data.subscriptions.size(); i++) if (data.subscriptions.get(i).id.equals(sub.id)) { existing = i; break; }
         if (existing >= 0) data.subscriptions.set(existing, sub); else data.subscriptions.add(sub);
         Models.Profile first = sub.profiles.isEmpty() ? null : sub.profiles.get(0);
-        if (data.findProfile(data.settings.selectedProfileId) == null && first != null) data.settings.selectedProfileId = first.id;
+        // Every successful import switches to the subscription that was just added (or re-added).
+        // Otherwise an older copy stays selected when a provider rotates the link/credentials;
+        // the UI shows the new subscription while the tunnel still uses the dead old profile.
+        if (first != null) data.settings.selectedProfileId = first.id;
         if (preferredSelection != null && data.findProfile(preferredSelection) != null) data.settings.selectedProfileId = preferredSelection;
         save();
         return first;
