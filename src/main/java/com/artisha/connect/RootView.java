@@ -168,7 +168,7 @@ public final class RootView extends JPanel {
         lastEnginePhase = engine.phase();
         engine.addListener(() -> {
             Engine.Phase nowPhase = engine.phase();
-            if (nowPhase != lastEnginePhase) { lastEnginePhase = nowPhase; phaseStartNanos = System.nanoTime(); }
+            if (nowPhase != lastEnginePhase) { lastEnginePhase = nowPhase; phaseStartNanos = System.nanoTime(); lastAutoPingAt = 0L; }
             if (live) SwingUtilities.invokeLater(() -> { if (isShowing()) repaint(); });
         });
         memoryExecutor = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "artisha-memory"); t.setDaemon(true); return t; });
@@ -182,17 +182,20 @@ public final class RootView extends JPanel {
                     SwingUtilities.invokeLater(this::repaint);
                 } catch (Throwable ignored) {}
             }, 0, 2, TimeUnit.SECONDS);
-            // Automatic TCP latency probe: starts with the window, repeats every 15s while
-            // "Пинг без VPN" is on (default). No manual button press needed any more.
+            // Automatic latency probe: direct TCP when disconnected and real per-outbound HTTP
+            // delay via the local Clash API when connected. The last big issue was that raw TCP
+            // handshakes (1 ms because the server host is nearby) were shown even while connected:
+            // once VPN routes traffic, only Clash delay reflects the actual path. Repeat every 15s.
             memoryExecutor.scheduleWithFixedDelay(() -> {
                 try {
                     if (!live || !isShowing() || store == null || store.data == null) return;
                     if (!store.data.settings.pingWithoutVpn) return;
                     Engine.Phase pingPhase = engine.phase();
-                    if (pingPhase == Engine.Phase.CONNECTING || pingPhase == Engine.Phase.CONNECTED || pingPhase == Engine.Phase.DISCONNECTING) return;
-                    if (System.currentTimeMillis() - lastAutoPingAt < PING_AUTO_INTERVAL_MS) return;
-                    lastAutoPingAt = System.currentTimeMillis();
-                    startPing(true);
+                    if (pingPhase == Engine.Phase.CONNECTING || pingPhase == Engine.Phase.DISCONNECTING) return;
+                    long now = System.currentTimeMillis();
+                    if (now - lastAutoPingAt < PING_AUTO_INTERVAL_MS) return;
+                    boolean started = pingPhase == Engine.Phase.CONNECTED ? startClashPing(true) : startPing(true);
+                    if (started) lastAutoPingAt = now;
                 } catch (Throwable ignored) {}
             }, 600, 1000, TimeUnit.MILLISECONDS);
             // One adaptive clock: 60 fps while connecting/disconnecting (smooth ring animation),
@@ -867,16 +870,18 @@ public final class RootView extends JPanel {
         if (wasActive) engine.reconnectAsync(); else repaint();
     }
 
-    private void startPing() { startPing(false); }
+    private void startPing() {
+        if (engine.phase() == Engine.Phase.CONNECTED) startClashPing(false); else startPing(false);
+    }
 
-    private void startPing(boolean quiet) {
-        if (!pingRunning.compareAndSet(false, true)) return;
+    private boolean startPing(boolean quiet) {
+        if (!pingRunning.compareAndSet(false, true)) return false;
         pruneLatencyToCurrentProfiles();
         List<Models.Profile> profiles = store.data.allProfiles();
         if (profiles.isEmpty()) {
             pingRunning.set(false);
             if (!quiet) toast("Нет серверов для проверки", true);
-            return;
+            return false;
         }
         if (!quiet) toast("Проверяю задержку " + profiles.size() + " серверов…", false);
         packetProbeTotal = profiles.size(); packetProbeFailed = 0;
@@ -897,7 +902,54 @@ public final class RootView extends JPanel {
             } finally { pingRunning.set(false); }
         }, "artisha-ping");
         t.setDaemon(true); t.start();
+        return true;
     }
+
+    /**
+     * While connected a raw TCP handshake is not the VPN latency: the traffic route is inside
+     * sing-box. Ask its Clash API to perform the same generate_204 URL test for each outbound.
+     */
+    private boolean startClashPing(boolean quiet) {
+        if (!pingRunning.compareAndSet(false, true)) return false;
+        pruneLatencyToCurrentProfiles();
+        List<Models.Profile> profiles = store.data.allProfiles();
+        if (profiles.isEmpty()) { pingRunning.set(false); if (!quiet) toast("Нет серверов для проверки", true); return false; }
+        if (!quiet) toast("Проверяю задержку " + profiles.size() + " серверов…", false);
+        packetProbeTotal = profiles.size(); packetProbeFailed = 0;
+        Thread t = new Thread(() -> {
+            try {
+                for (Models.Profile p : profiles) {
+                    if (!store.data.settings.pingWithoutVpn) break;
+                    if (store.data.findProfile(p.id) == null) continue;
+                    if (engine.phase() != Engine.Phase.CONNECTED) break;
+                    Integer ms = clashDelay(p.id);
+                    if (ms != null) latency.put(p.id, ms); else { latency.remove(p.id); packetProbeFailed++; }
+                    SwingUtilities.invokeLater(this::repaint);
+                }
+                if (!quiet) SwingUtilities.invokeLater(() -> toast("Проверка задержки завершена", false));
+            } finally { pingRunning.set(false); }
+        }, "artisha-ping-clash");
+        t.setDaemon(true); t.start();
+        return true;
+    }
+
+    private Integer clashDelay(String profileId) {
+        java.net.HttpURLConnection c = null;
+        try {
+            String enc = java.net.URLEncoder.encode(profileId, java.nio.charset.StandardCharsets.UTF_8);
+            String target = java.net.URLEncoder.encode("https://www.gstatic.com/generate_204", java.nio.charset.StandardCharsets.UTF_8);
+            c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + engine.clashPort + "/proxies/" + enc + "/delay?timeout=3000&url=" + target).openConnection();
+            c.setConnectTimeout(700); c.setReadTimeout(4200); c.setRequestProperty("Authorization", "Bearer artisha-desktop");
+            if (c.getResponseCode() == 200) {
+                String out = new String(c.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                int delay = Json.integer(Json.object(Json.parse(out)).get("delay"));
+                if (delay > 0) return delay;
+            }
+        } catch (Exception ignored) {
+        } finally { if (c != null) c.disconnect(); }
+        return null;
+    }
+
 
     // ------------------------------------------------------------------ placeholder pages (replaced below)
     private Models.Subscription currentSubscription() {

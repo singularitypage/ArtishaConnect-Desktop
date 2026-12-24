@@ -47,6 +47,23 @@ public final class Engine {
         // If an earlier process crashed, put the user's proxy settings back before the app is used.
         try { SystemProxy.restoreIfStale(backupFile, s -> store.addLog(2, s)); } catch (Exception ignored) {}
         try { zapretGuard.recoverStale(); } catch (Exception ignored) {}
+        try { cleanupOrphanedEngine(); } catch (Exception ignored) {}
+    }
+
+    /** Removes a sing-box child left behind by an abrupt exit (its old port would break reconnect). */
+    private void cleanupOrphanedEngine() {
+        try {
+            String exe = CoreService.singBoxExe().toAbsolutePath().normalize().toString();
+            ProcessHandle.allProcesses().forEach(h -> {
+                try {
+                    String command = h.info().command().orElse("").replace('/', '\\');
+                    if (!command.isEmpty() && command.equalsIgnoreCase(exe) && h.isAlive()) {
+                        h.destroyForcibly();
+                        store.addLog(2, "Закрыт оставшийся от прошлого запуска процесс sing-box (PID " + h.pid() + ")");
+                    }
+                } catch (Throwable ignored) {}
+            });
+        } catch (Throwable ignored) {}
     }
 
     public ZapretGuard zapretGuard() { return zapretGuard; }
@@ -137,6 +154,9 @@ public final class Engine {
                     if (paused) store.addLog(1, "Zapret приостановлен на время VPN");
                 }
                 if (!CoreService.init()) throw new IllegalStateException("Rust-ядро недоступно: " + CoreService.loadError());
+                if (portOpen(mixedPort) || portOpen(clashPort)) {
+                    throw new IllegalStateException("Локальный порт " + mixedPort + " уже занят другим приложением. Закройте другой VPN/прокси (например, Throne) и повторите подключение.");
+                }
                 boolean tun = "TUN".equalsIgnoreCase(store.data.settings.connectionMode);
                 if (tun && !isElevated()) throw new IllegalStateException("TUN-режим требует прав администратора. Запустите Artisha Connect от имени администратора или выберите «Системный прокси» в разделе «Защита».");
                 if (tun && !Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll"))) throw new IllegalStateException("Не найден wintun.dll рядом с sing-box.exe");
@@ -235,18 +255,23 @@ public final class Engine {
     }
 
     public void shutdown() {
+        synchronized (lifeCycle) {
         try { SystemProxy.restore(backupFile, s -> {}); } catch (Exception ignored) {}
         Process p = process;
         if (p != null) { p.destroy(); try { if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroyForcibly(); } catch (Exception ignored) {} }
         process = null;
         try { zapretGuard.restore(); } catch (Exception ignored) {}
+        }
     }
 
     private void startStats() {
         Thread t = new Thread(() -> {
             long lastAt = System.currentTimeMillis();
             long lastDown = 0, lastUp = 0;
+            boolean died = false;
             while (phase == Phase.CONNECTED && !Thread.currentThread().isInterrupted()) {
+                Process watched = process;
+                if (watched == null || !watched.isAlive()) { died = true; break; }
                 try {
                     HttpURLConnection c = (HttpURLConnection) new URL("http://127.0.0.1:" + clashPort + "/connections").openConnection();
                     c.setConnectTimeout(800); c.setReadTimeout(1200);
@@ -268,6 +293,10 @@ public final class Engine {
                     } finally { c.disconnect(); }
                 } catch (Exception ignored) {}
                 try { Thread.sleep(1000); } catch (InterruptedException e) { return; }
+            }
+            if (died) {
+                store.addLog(3, "sing-box неожиданно завершился — восстанавливаю сетевые настройки");
+                disconnect();
             }
         }, "sing-box-stats");
         t.setDaemon(true);
