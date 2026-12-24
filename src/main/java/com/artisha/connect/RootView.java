@@ -604,52 +604,37 @@ public final class RootView extends JPanel {
         boolean connecting = ph == Engine.Phase.CONNECTING || ph == Engine.Phase.DISCONNECTING;
         Ui.fillRoundGradient(g, x, y, w, h, 30, Theme.HERO_TOP, Theme.HERO_BOTTOM);
         Ui.strokeRound(g, x, y, w, h, 30, Theme.HERO_BORDER, 1.2f);
-        int cx = x + w / 2, cy = y + 187, r = 96; int stroke = 20;
+        int cx = x + w / 2, cy = y + 187, r = 82; int stroke = 17;
         float elapsed = (float) Math.max(0L, System.nanoTime() - phaseStartNanos) / 1_000_000_000f;
         if (connected) {
             try {
                 float pulse = 0.10f + 0.05f * (float) Math.sin(elapsed * 1.1f);
-                g.setPaint(new RadialGradientPaint(new Point(cx, cy), 158f, new float[]{0f, 0.55f, 1f}, new Color[]{Theme.alpha(Theme.ACCENT, pulse), Theme.alpha(Theme.ACCENT, pulse * 0.47f), Theme.alpha(Theme.ACCENT, 0f)}));
-                g.fill(new Ellipse2D.Float(cx - 158, cy - 158, 316, 316));
+                g.setPaint(new RadialGradientPaint(new Point(cx, cy), 150f, new float[]{0.55f, 0.77f, 1f}, new Color[]{Theme.alpha(Theme.ACCENT_SECONDARY, 0f), Theme.alpha(Theme.ACCENT_SECONDARY, pulse), Theme.alpha(Theme.ACCENT_SECONDARY, 0f)}));
+                g.fill(new Ellipse2D.Float(cx - 150, cy - 150, 300, 300));
             } catch (Exception ignored) {}
         }
-        g.setColor(Theme.HERO_TRACK); g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        Color ringBase = connected ? Theme.ACCENT_SECONDARY : (connecting ? Theme.ACCENT : Theme.OUTLINE);
+        g.setColor(Theme.alpha(ringBase, connected ? 0.82f : (connecting ? 0.75f : 0.95f)));
+        g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
         g.draw(new Ellipse2D.Float(cx - r, cy - r, r * 2f, r * 2f));
-        if (connected) {
-            int segments = 80; float start = -90f;
-            for (int i = 0; i < segments; i++) {
-                float a0 = start + i * (360f / segments), a1 = a0 + (360f / segments) + 0.8f;
-                float k = i / (float) segments;
-                Color c = new Color((int) (Theme.ACCENT.getRed() + (Theme.ACCENT_SECONDARY.getRed() - Theme.ACCENT.getRed()) * k), (int) (Theme.ACCENT.getGreen() + (Theme.ACCENT_SECONDARY.getGreen() - Theme.ACCENT.getGreen()) * k), (int) (Theme.ACCENT.getBlue() + (Theme.ACCENT_SECONDARY.getBlue() - Theme.ACCENT.getBlue()) * k));
-                g.setColor(c); g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-                g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, a0, a1 - a0, java.awt.geom.Arc2D.OPEN));
-            }
-            // subtle breathing arc like the mobile ring
-            float pulse = (float) (Math.sin(elapsed * 1.25f) * 0.5 + 0.5);
-            g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, 0.35f + 0.4f * pulse));
-            g.setStroke(new BasicStroke(3f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.draw(new java.awt.geom.Arc2D.Float(cx - r + stroke / 2f, cy - r + stroke / 2f, (r - stroke / 2f) * 2f, (r - stroke / 2f) * 2f, 210, 70, java.awt.geom.Arc2D.OPEN));
-        } else if (connecting) {
-            // Indeterminate but continuous: a long gradient comet with a softer trailing arc.
-            // phaseStartNanos resets on every transition, so the motion starts without a jump.
-            float angle = (ph == Engine.Phase.DISCONNECTING ? -1f : 1f) * elapsed * 250f;
-            float fade = Math.min(1f, elapsed / 0.25f);
-            float sweep = 94f + 7f * (float) Math.sin(elapsed * 2.6f);
-            g.setPaint(new GradientPaint(cx - r, cy - r, Theme.alpha(Theme.ACCENT, 0.55f + 0.45f * fade), cx + r, cy + r, Theme.alpha(Theme.ACCENT_SECONDARY, 0.55f + 0.45f * fade)));
-            g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-            g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, angle, sweep, java.awt.geom.Arc2D.OPEN));
-            g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, 0.30f * fade));
-            g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, angle - 42f, 34f, java.awt.geom.Arc2D.OPEN));
+        if (connected || connecting) {
+            g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, connected ? 0.95f : 0.78f));
+            g.setStroke(new BasicStroke(2.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            int spin = connecting ? (int) (elapsed * 240f) : 0;
+            g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, 132 + spin, -104, java.awt.geom.Arc2D.OPEN));
+            g.setColor(Theme.alpha(Theme.ACCENT, 0.42f));
+            g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, -64 + spin, -44, java.awt.geom.Arc2D.OPEN));
         }
-        // inner disc
-        g.setColor(Theme.HERO_INNER); g.fill(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
-        g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, connected ? 0.5f : 0.22f)); g.setStroke(new BasicStroke(1.2f));
+        g.setColor(connected ? Theme.alpha(Theme.BG, 0.62f) : Theme.HERO_INNER);
+        g.fill(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
+        g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, connected ? 0.5f : (connecting ? 0.4f : 0.22f))); g.setStroke(new BasicStroke(1.2f));
         g.draw(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
         if (connected || connecting) {
             Color iconColor = connected ? Theme.ACCENT_SECONDARY : Theme.alpha(Theme.TEXT_SECONDARY, 0.62f + 0.30f * (float) (0.5 + 0.5 * Math.sin(elapsed * 3.2f)));
-            Ui.icon(g, connected ? "shieldCheck" : "shield", cx - 27, cy - 29, 54, iconColor, 2.4f);
+            Ui.icon(g, "shield", cx - 32, cy - 32, 64, iconColor, 2.4f);
         }
-        else Ui.icon(g, "power", cx - 28, cy - 30, 56, ph == Engine.Phase.ERROR ? Theme.DANGER : Theme.TEXT_SECONDARY, 2.5f);
+        else Ui.icon(g, "power", cx - 32, cy - 32, 64, ph == Engine.Phase.ERROR ? Theme.DANGER : Theme.alpha(Theme.TEXT_SECONDARY, 0.68f), 2.5f);
         final int hotR = 114;
         addHotspot(cx - hotR, cy - hotR, hotR * 2, hotR * 2, this::powerAction);
 

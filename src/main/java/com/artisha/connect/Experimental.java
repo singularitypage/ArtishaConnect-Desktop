@@ -8,7 +8,7 @@ import java.nio.file.Paths;
 /** Shared opt-in switch for the experimental Avalonia desktop channel. */
 public final class Experimental {
     private Experimental() {}
-    public static final String AVALONIA_MANIFEST_URL = "https://github.com/singularitypage/ArtishaConnect-Desktop/releases/download/v2.2.0-avalonia-experimental/latest-experimental.json";
+    public static final String AVALONIA_MANIFEST_URL = "https://github.com/singularitypage/ArtishaConnect-Desktop/releases/download/v2.3.0-avalonia-experimental/latest-experimental.json";
     public static Path file() {
         String appdata = System.getenv("APPDATA");
         if (appdata == null || appdata.isEmpty()) appdata = System.getProperty("user.home", ".");

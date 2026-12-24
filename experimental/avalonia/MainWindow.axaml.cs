@@ -18,7 +18,7 @@ namespace ArtishaConnectLab;
 
 public partial class MainWindow : Window
 {
-    private const string AppVersion = "1.0.15-beta";
+    private const string AppVersion = "1.0.16-beta";
     private readonly LabStore _store;
     private readonly LabEngine _engine;
     private readonly DispatcherTimer _timer;
@@ -150,28 +150,35 @@ public partial class MainWindow : Window
         {
             hMain = s.AutoSelectServer ? "Авто · лучший сервер" : (selected?.Name ?? "Соединение защищено");
             hSub = s.AutoSelectServer ? "urltest выбирает лучший доступный узел" : (selected == null ? "" : selected.Server + ":" + selected.Port + " · " + selected.ProtocolLabel);
-            hMainColor = ThemeManager.GetColor("ACCENT_SECONDARY"); glyph = "✓"; ring = ThemeManager.GetColor("ACCENT");
+            hMainColor = ThemeManager.GetColor("ACCENT_SECONDARY"); glyph = "shield"; ring = ThemeManager.GetColor("ACCENT_SECONDARY");
         }
         else if (st is LabEngineState.Connecting or LabEngineState.Disconnecting)
         {
             hMain = st == LabEngineState.Connecting ? "Подключение…" : "Отключение…"; hSub = selected?.Name ?? "";
-            hMainColor = ThemeManager.GetColor("WARNING"); glyph = "↻"; ring = ThemeManager.GetColor("WARNING");
+            hMainColor = ThemeManager.GetColor("WARNING"); glyph = "shield"; ring = ThemeManager.GetColor("ACCENT");
         }
         else if (st == LabEngineState.Error)
         {
             hMain = "Ошибка подключения"; hSub = string.IsNullOrWhiteSpace(_engine.Error) ? "Откройте журнал" : _engine.Error;
-            hMainColor = ThemeManager.GetColor("DANGER"); glyph = "!"; ring = ThemeManager.GetColor("DANGER");
+            hMainColor = ThemeManager.GetColor("DANGER"); glyph = "power"; ring = ThemeManager.GetColor("OUTLINE");
         }
         else
         {
             hMain = "Нажмите для подключения";
             hSub = selected == null ? "Сначала импортируйте подписку или конфиг" : (s.AutoSelectServer ? "Авто · лучший сервер" : selected.Name + " · " + selected.Server);
-            hMainColor = ThemeManager.GetColor("TEXT_PRIMARY"); glyph = "⏻"; ring = ThemeManager.GetColor("HERO_TRACK");
+            hMainColor = ThemeManager.GetColor("TEXT_PRIMARY"); glyph = "power"; ring = ThemeManager.GetColor("OUTLINE");
         }
         HeroMainText.Text = hMain; HeroSubText.Text = hSub; HeroMainText.Foreground = new SolidColorBrush(hMainColor);
-        HeroGlyph.Text = glyph; HeroGlyph.Foreground = new SolidColorBrush(st == LabEngineState.Connected ? ThemeManager.GetColor("ACCENT_SECONDARY") : ThemeManager.GetColor("TEXT_SECONDARY"));
+        bool ringLit = st == LabEngineState.Connected || st == LabEngineState.Connecting || st == LabEngineState.Disconnecting;
+        HeroPowerPath.IsVisible = !ringLit; HeroShieldPath.IsVisible = ringLit;
+        HeroArcA.IsVisible = ringLit; HeroArcB.IsVisible = ringLit;
         HeroRing.Stroke = new SolidColorBrush(ring);
-        HeroRing.Opacity = st == LabEngineState.Connected ? 1 : 0.9;
+        HeroRing.Opacity = st == LabEngineState.Connected ? 1 : 0.86;
+        HeroArcA.Stroke = new SolidColorBrush(st == LabEngineState.Connected ? ThemeManager.GetColor("ACCENT_SECONDARY") : ThemeManager.GetColor("ACCENT"));
+        HeroArcB.Stroke = new SolidColorBrush(ThemeManager.GetColor("ACCENT"));
+        var glyphColor = st == LabEngineState.Error ? ThemeManager.GetColor("DANGER") : st == LabEngineState.Connected ? ThemeManager.GetColor("ACCENT_SECONDARY") : ThemeManager.GetColor("TEXT_SECONDARY");
+        HeroPowerPath.Fill = new SolidColorBrush(glyphColor); HeroShieldPath.Stroke = new SolidColorBrush(glyphColor);
+        HeroHalo.Opacity = st == LabEngineState.Connected ? 0.045 : 0;
 
         ModeCard.IsVisible = !s.ShowMemoryUsage;
         MemoryCard.IsVisible = s.ShowMemoryUsage;
@@ -195,7 +202,7 @@ public partial class MainWindow : Window
             LabEngineState.Error => ("ОШИБКА", ThemeManager.GetColor("DANGER")),
             _ => ("STANDBY", ThemeManager.GetColor("TEXT_SECONDARY"))
         };
-        StatusPillText.Text = pill; StatusPillText.Foreground = new SolidColorBrush(pillColor); StatusDot.Background = new SolidColorBrush(pillColor);
+        StatusPillText.Text = pill; StatusPillText.Foreground = new SolidColorBrush(pillColor); StatusDot.Background = new SolidColorBrush(pillColor); StatusPill.BorderBrush = new SolidColorBrush(Color.FromArgb((byte)(st == LabEngineState.Connected ? 110 : 75), pillColor.R, pillColor.G, pillColor.B));
         StatusPill.IsVisible = _page == "home";
         HeaderActionButton.IsVisible = _page is "locations" or "processes";
         LogsHeaderButtons.IsVisible = _page == "logs";
@@ -371,7 +378,7 @@ public partial class MainWindow : Window
             "more" => ("Ещё", "Настройки и информация"),
             "logs" => ("Журнал подключений", "События sing-box, системного прокси и приложения"),
             "legal" => ("Документы", "Пользовательское соглашение · для пользователей в Российской Федерации"),
-            _ => ("О приложении", "Artisha Connect для Windows · 1.0.15-beta · Beta")
+            _ => ("О приложении", "Artisha Connect для Windows · 1.0.16-beta · Beta")
         };
         foreach (var (btn, key) in new[] { (NavHome, "home"), (NavLocations, "locations"), (NavProtection, "protection"), (NavProcesses, "processes") }) btn.Classes.Set("active", key == page);
         NavMore.Classes.Set("active", page is "more" or "logs" or "legal" or "about");
@@ -672,7 +679,7 @@ public partial class MainWindow : Window
     private static string Sha256(string s) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(s))).ToLowerInvariant();
 
 
-    private const int AppVersionCode = 17;
+    private const int AppVersionCode = 18;
     private bool _updateChecking;
     private string _updateState = "idle";
     private string _updateNewVersion = "";
@@ -682,7 +689,7 @@ public partial class MainWindow : Window
     {
         if (_updateState == "checking") { UpdateTitleText.Text = "Проверяю обновления ПК…"; UpdateSubText.Text = "Читаю latest.json из официального GitHub-репозитория"; UpdateActionButton.Content = "Проверяю…"; }
         else if (_updateState == "available") { UpdateTitleText.Text = "Доступно обновление " + _updateNewVersion; UpdateSubText.Text = "Нажмите «Проверить», чтобы получить установщик обновления"; UpdateActionButton.Content = "Скачать  ›"; }
-        else if (_updateState == "latest") { UpdateTitleText.Text = "Обновления не найдены"; UpdateSubText.Text = "Установлена последняя версия 1.0.15-beta · OTA: singularitypage/ArtishaConnect-Desktop"; UpdateActionButton.Content = "Проверить  ›"; }
+        else if (_updateState == "latest") { UpdateTitleText.Text = "Обновления не найдены"; UpdateSubText.Text = "Установлена последняя версия 1.0.16-beta · OTA: singularitypage/ArtishaConnect-Desktop"; UpdateActionButton.Content = "Проверить  ›"; }
         else if (_updateState == "error") { UpdateTitleText.Text = "Проверить обновления ПК"; UpdateSubText.Text = "Не удалось проверить обновления · проверьте подключение и повторите"; UpdateActionButton.Content = "Проверить  ›"; }
         else { UpdateTitleText.Text = "Проверить обновления ПК"; UpdateSubText.Text = "OTA: обновления проверяются автоматически при запуске"; UpdateActionButton.Content = "Проверить  ›"; }
         UpdateActionButton.IsEnabled = !_updateChecking;
@@ -848,7 +855,7 @@ public partial class MainWindow : Window
     private void OnClearLogsClick(object? sender, RoutedEventArgs e) { _store.Logs.Clear(); try { File.WriteAllText(_store.LogFile, ""); } catch { } UpdateLogsUi(); }
     private async void OnCopyDiagnosticsClick(object? sender, RoutedEventArgs e)
     {
-        string diag = "Artisha Connect 1.0.15-beta (Avalonia)\n" + NativeCore.Version() + "\nsing-box 1.14.10\nПрофилей: " + _store.Data.AllProfiles.Count() + "\nПрофиль: " + (_store.Data.SelectedProfile?.Name ?? "—") + "\nСостояние: " + StateWord(_engine.State) + "\nРежим: " + _store.Data.Settings.ConnectionMode + "\nМаршрутизация: " + _store.Data.Settings.RoutingMode + "\nПодписки: " + _store.Data.Subscriptions.Count;
+        string diag = "Artisha Connect 1.0.16-beta (Avalonia)\n" + NativeCore.Version() + "\nsing-box 1.14.10\nПрофилей: " + _store.Data.AllProfiles.Count() + "\nПрофиль: " + (_store.Data.SelectedProfile?.Name ?? "—") + "\nСостояние: " + StateWord(_engine.State) + "\nРежим: " + _store.Data.Settings.ConnectionMode + "\nМаршрутизация: " + _store.Data.Settings.RoutingMode + "\nПодписки: " + _store.Data.Subscriptions.Count;
         if (TopLevel.GetTopLevel(this)?.Clipboard is { } cb) await cb.SetTextAsync(diag); Toast("Диагностика скопирована");
     }
 
@@ -921,7 +928,7 @@ public partial class MainWindow : Window
         {
             AvaloniaChannel.SetEnabled(true); Toast("Avalonia-версия включена"); return;
         }
-        bool yes = await ConfirmAsync("Выключить Avalonia-версию и вернуть стабильную 1.0.15-beta?\nЗагрузится установщик из официального релиза, приложение перезапустится.", "Artisha Connect · Экспериментальные функции");
+        bool yes = await ConfirmAsync("Выключить Avalonia-версию и вернуть стабильную 1.0.16-beta?\nЗагрузится установщик из официального релиза, приложение перезапустится.", "Artisha Connect · Экспериментальные функции");
         if (!yes) { _loading = true; AvaloniaChannelToggle.IsChecked = true; _loading = false; return; }
         AvaloniaChannel.SetEnabled(false);
         await RollBackStableAsync();

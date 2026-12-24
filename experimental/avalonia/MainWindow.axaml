@@ -3,7 +3,7 @@
         x:Class="ArtishaConnectLab.MainWindow"
         Width="1240" Height="860" MinWidth="1100" MinHeight="740"
         WindowStartupLocation="CenterScreen" Background="{DynamicResource BackdropBrush}"
-        SystemDecorations="None" Title="Artisha Connect 1.0.15-beta">
+        SystemDecorations="None" Title="Artisha Connect 1.0.16-beta">
   <Window.Resources>
     <FontFamily x:Key="Manrope">avares://ArtishaConnectLab/Assets/Fonts#Manrope</FontFamily>
   </Window.Resources>
@@ -81,7 +81,7 @@
 
           <StackPanel Grid.Row="3" VerticalAlignment="Bottom">
             <Border Classes="line" Margin="6,0,6,15"/>
-            <TextBlock x:Name="SidebarVersionText" Text="Artisha Connect 1.0.15-beta · ПК" FontSize="10.2" FontWeight="Medium" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="10,0,0,0"/>
+            <TextBlock x:Name="SidebarVersionText" Text="Artisha Connect 1.0.16-beta · ПК" FontSize="10.2" FontWeight="Medium" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="10,0,0,0"/>
             <TextBlock Text="GPL-3.0 · © 2026 Artisha Studio" FontSize="9.3" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="10,4,0,0"/>
           </StackPanel>
         </Grid>
@@ -97,7 +97,7 @@
               <TextBlock x:Name="PageSubtitleText" Classes="sub" Text="Личный прокси для вашего сервера" Margin="1,0,0,0"/>
             </StackPanel>
           </StackPanel>
-          <Border x:Name="StatusPill" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,35,146,0" Background="{DynamicResource CHIP_BG}" BorderBrush="{DynamicResource OUTLINE}" BorderThickness="1" CornerRadius="15" Padding="12,5" IsVisible="True">
+          <Border x:Name="StatusPill" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,35,132,0" Background="{DynamicResource CHIP_BG}" BorderBrush="{DynamicResource OUTLINE}" BorderThickness="1" CornerRadius="15" Padding="12,5" IsVisible="True">
             <StackPanel Orientation="Horizontal" Spacing="7"><Border x:Name="StatusDot" Width="7" Height="7" CornerRadius="4" Background="{DynamicResource TEXT_SECONDARY}" VerticalAlignment="Center"/><TextBlock x:Name="StatusPillText" Text="STANDBY" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TEXT_SECONDARY}"/></StackPanel>
           </Border>
           <Button x:Name="HeaderActionButton" Content="＋  Добавить" Classes="pillbutton" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,36,146,0" Height="34" Click="OnHeaderActionClick"/>
@@ -125,10 +125,14 @@
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"><TextBlock Text="◷" Foreground="{DynamicResource TEXT_TERTIARY}" FontSize="13"/><TextBlock x:Name="HeroTimerText" Text="00:00" Foreground="{DynamicResource TEXT_SECONDARY}" FontSize="12" FontWeight="Medium"/></StackPanel>
                         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right"><TextBlock Text="↓" Foreground="{DynamicResource ACCENT}" FontSize="15"/><TextBlock x:Name="HeroDownRate" Text="0 Б/с" Foreground="{DynamicResource ACCENT_SECONDARY}" FontSize="12.2" FontWeight="SemiBold"/></StackPanel>
                       </Grid>
-                      <Grid Grid.Row="1" Width="240" Height="242" HorizontalAlignment="Center" VerticalAlignment="Center">
-                        <Ellipse x:Name="HeroRing" Width="192" Height="192" Stroke="{DynamicResource HERO_TRACK}" StrokeThickness="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <Ellipse Width="148" Height="148" Fill="{DynamicResource HERO_INNER}" Stroke="{DynamicResource ACCENT_SECONDARY}" StrokeThickness="1.2" Opacity="0.85" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="HeroGlyph" Text="⏻" FontSize="50" Foreground="{DynamicResource TEXT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      <Grid Grid.Row="1" Width="236" Height="236" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Ellipse x:Name="HeroHalo" Width="232" Height="232" Fill="{DynamicResource ACCENT_SECONDARY}" Opacity="0" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Ellipse x:Name="HeroRing" Width="164" Height="164" Stroke="{DynamicResource OUTLINE}" StrokeThickness="17" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Ellipse Width="126" Height="126" Fill="{DynamicResource BG}" Opacity="0.62" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Path x:Name="HeroArcA" Width="236" Height="236" Stretch="None" Stroke="{DynamicResource ACCENT_SECONDARY}" StrokeThickness="2.8" StrokeLineCap="Round" Data="M63.13,57.06 A82,82 0 0 1 190.40,79.50" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False"/>
+                        <Path x:Name="HeroArcB" Width="236" Height="236" Stretch="None" Stroke="{DynamicResource ACCENT}" StrokeThickness="2.2" StrokeLineCap="Round" Opacity="0.4" Data="M153.95,191.71 A82,82 0 0 1 92.66,196.00" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False"/>
+                        <Path x:Name="HeroPowerPath" Width="58" Height="58" Stretch="Uniform" Fill="{DynamicResource TEXT_SECONDARY}" Data="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Path x:Name="HeroShieldPath" Width="56" Height="56" Stretch="Uniform" Stroke="{DynamicResource ACCENT_SECONDARY}" StrokeThickness="2.4" Data="M12,2.8 L20,6 L20,11.6 C20,16 16.8,19.3 12,21.2 C7.2,19.3 4,16 4,11.6 L4,6 Z" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="False"/>
                       </Grid>
                       <StackPanel Grid.Row="2" HorizontalAlignment="Center">
                         <TextBlock x:Name="HeroMainText" Text="Нажмите для подключения" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource TEXT_PRIMARY}" HorizontalAlignment="Center"/>
@@ -321,7 +325,7 @@
                   <TextBlock Classes="eyebrow" Text="ДОКУМЕНТЫ"/>
                   <Button Classes="linkrow" Click="OnOpenLegalClick"><Grid ColumnDefinitions="Auto,*,Auto" Height="50"><Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" HorizontalAlignment="Left"><TextBlock Text="♙" FontSize="18" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="Пользовательское соглашение" Classes="title"/><TextBlock Text="Для пользователей в Российской Федерации · редакция 1.0" Classes="muted"/></StackPanel><TextBlock Grid.Column="2" Text="Открыть  ›" FontSize="10.4" Foreground="{DynamicResource TEXT_TERTIARY}" VerticalAlignment="Center"/></Grid></Button>
                   <Border Classes="line"/>
-                  <Button Classes="linkrow" Click="OnOpenAboutClick"><Grid ColumnDefinitions="Auto,*,Auto" Height="50"><Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" HorizontalAlignment="Left"><TextBlock Text="ⓘ" FontSize="18" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="О приложении и лицензиях" Classes="title"/><TextBlock Text="Artisha Connect 1.0.15-beta · Rust core 0.3.0 · sing-box 1.14.10" Classes="muted"/></StackPanel><TextBlock Grid.Column="2" Text="Подробнее  ›" FontSize="10.4" Foreground="{DynamicResource TEXT_TERTIARY}" VerticalAlignment="Center"/></Grid></Button>
+                  <Button Classes="linkrow" Click="OnOpenAboutClick"><Grid ColumnDefinitions="Auto,*,Auto" Height="50"><Border Width="34" Height="34" CornerRadius="11" Background="{DynamicResource ACCENT_SOFT}" HorizontalAlignment="Left"><TextBlock Text="ⓘ" FontSize="18" Foreground="{DynamicResource ACCENT_SECONDARY}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="10,0,0,0"><TextBlock Text="О приложении и лицензиях" Classes="title"/><TextBlock Text="Artisha Connect 1.0.16-beta · Rust core 0.3.0 · sing-box 1.14.10" Classes="muted"/></StackPanel><TextBlock Grid.Column="2" Text="Подробнее  ›" FontSize="10.4" Foreground="{DynamicResource TEXT_TERTIARY}" VerticalAlignment="Center"/></Grid></Button>
                 </StackPanel>
               </Border>
 
@@ -340,12 +344,12 @@
                 <StackPanel>
                   <TextBlock Classes="eyebrow" Text="ЭКСПЕРИМЕНТАЛЬНЫЕ ФУНКЦИИ"/>
                   <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,4">
-                    <StackPanel><TextBlock Text="Avalonia-версия (экспериментальная)" Classes="title"/><TextBlock Text="Включение переводит Artisha Connect на новый интерфейс. Выключение вернёт стабильную 1.0.15-beta по OTA." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                    <StackPanel><TextBlock Text="Avalonia-версия (экспериментальная)" Classes="title"/><TextBlock Text="Включение переводит Artisha Connect на новый интерфейс. Выключение вернёт стабильную 1.0.16-beta по OTA." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
                     <ToggleSwitch x:Name="AvaloniaChannelToggle" Grid.Column="1" VerticalAlignment="Center" IsCheckedChanged="OnExperimentalChannelToggleChanged"/>
                   </Grid>
                   <Border Classes="line"/>
                   <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,4">
-                    <StackPanel><TextBlock Text="Вернуться на стабильную 1.0.15-beta" Classes="title"/><TextBlock Text="Загрузит проверенный установщик и перезапустит приложение без Avalonia." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
+                    <StackPanel><TextBlock Text="Вернуться на стабильную 1.0.16-beta" Classes="title"/><TextBlock Text="Загрузит проверенный установщик и перезапустит приложение без Avalonia." Classes="muted" TextWrapping="Wrap" Margin="0,2,0,0"/></StackPanel>
                     <Button x:Name="RollbackStableButton" Grid.Column="1" Classes="pillbutton" Content="Откатиться" Click="OnRollbackStableClick" VerticalAlignment="Center"/>
                   </Grid>
                   <Border Classes="line"/>
@@ -355,7 +359,7 @@
                   </Grid>
                 </StackPanel>
               </Border>
-              <TextBlock x:Name="MoreFooterText" Text="Artisha Connect для Windows · версия 1.0.15-beta · Beta · x64 · сборка 23.12.2026" FontSize="9.8" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="4,0,0,0"/>
+              <TextBlock x:Name="MoreFooterText" Text="Artisha Connect для Windows · версия 1.0.16-beta · Beta · x64 · сборка 23.12.2026" FontSize="9.8" Foreground="{DynamicResource TEXT_TERTIARY}" Margin="4,0,0,0"/>
             </StackPanel>
 
             <!-- LOGS -->
@@ -376,7 +380,7 @@
             <StackPanel x:Name="PageAbout" IsVisible="False" Spacing="16">
               <Border Classes="card" CornerRadius="26" Padding="26,20">
                 <StackPanel>
-                  <StackPanel Orientation="Horizontal" Spacing="18"><Border Width="92" Height="92" CornerRadius="22" ClipToBounds="True" Background="{DynamicResource ACCENT}"><Image Source="avares://ArtishaConnectLab/Assets/app-icon.png" Width="92" Height="92"/></Border><StackPanel VerticalAlignment="Center"><TextBlock Text="Artisha Connect" FontSize="29" FontWeight="ExtraBold" Foreground="{DynamicResource TEXT_PRIMARY}"/><TextBlock Text="Версия 1.0.15-beta · Windows x64 · Beta-десктопный клиент" FontSize="11.4" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,4,0,7"/><StackPanel Orientation="Horizontal" Spacing="7"><Border Background="{DynamicResource ACCENT_SOFT}" CornerRadius="11" Padding="9,4"><TextBlock Text="Beta" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="GPL-3.0" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="Rust 0.3.0" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="sing-box 1.14.10" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border></StackPanel></StackPanel></StackPanel>
+                  <StackPanel Orientation="Horizontal" Spacing="18"><Border Width="92" Height="92" CornerRadius="22" ClipToBounds="True" Background="{DynamicResource ACCENT}"><Image Source="avares://ArtishaConnectLab/Assets/app-icon.png" Width="92" Height="92"/></Border><StackPanel VerticalAlignment="Center"><TextBlock Text="Artisha Connect" FontSize="29" FontWeight="ExtraBold" Foreground="{DynamicResource TEXT_PRIMARY}"/><TextBlock Text="Версия 1.0.16-beta · Windows x64 · Beta-десктопный клиент" FontSize="11.4" Foreground="{DynamicResource TEXT_SECONDARY}" Margin="0,4,0,7"/><StackPanel Orientation="Horizontal" Spacing="7"><Border Background="{DynamicResource ACCENT_SOFT}" CornerRadius="11" Padding="9,4"><TextBlock Text="Beta" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="GPL-3.0" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="Rust 0.3.0" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border><Border Background="{DynamicResource SURFACE_HIGH}" CornerRadius="11" Padding="9,4"><TextBlock Text="sing-box 1.14.10" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ACCENT_SECONDARY}"/></Border></StackPanel></StackPanel></StackPanel>
                 </StackPanel>
               </Border>
               <Border Classes="card" CornerRadius="26" Padding="24,18">
