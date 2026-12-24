@@ -23,6 +23,11 @@ New-Item -ItemType Directory -Force -Path $MemoryProbeDir | Out-Null
 if (-not (Test-Path $Csc)) { throw 'Не найден .NET Framework 4 csc.exe для сборки MemoryProbe.' }
 & $Csc '/nologo' '/target:winexe' '/platform:anycpu' '/optimize+' "/out:$MemoryProbeDir\ArtishaMemProbe.exe" (Join-Path $ProjectRoot 'tools\MemoryProbe.cs') | Out-Host
 if ($LASTEXITCODE -ne 0) { throw 'csc memory-probe build failed' }
+$UninstallerSrc = Join-Path $ProjectRoot 'tools\ArtishaUninstall.cs'
+$UninstallerExe = Join-Path $Build 'ArtishaUninstall.exe'
+$UninstallerIcon = Join-Path $ProjectRoot 'resources\app.ico'
+& $Csc '/nologo' '/target:winexe' '/platform:anycpu' '/optimize+' "/win32icon:$UninstallerIcon" "/out:$UninstallerExe" '/reference:System.Windows.Forms.dll' $UninstallerSrc | Out-Host
+if ($LASTEXITCODE -ne 0) { throw 'csc uninstaller build failed' }
 if (Test-Path $Classes) { Remove-Item -LiteralPath $Classes -Recurse -Force }
 if (Test-Path $AppDir) { Remove-Item -LiteralPath $AppDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Classes, $AppDir | Out-Null
@@ -61,6 +66,7 @@ if ($Package) {
         $docPath = Join-Path $ProjectRoot $doc
         if (Test-Path $docPath) { Copy-Item -LiteralPath $docPath -Destination $Image -Force }
     }
+    Copy-Item -LiteralPath $UninstallerExe -Destination (Join-Path $Image 'ArtishaUninstall.exe') -Force
     Write-Host "PACKAGED: $Image"
 }
 if ($Installer) {

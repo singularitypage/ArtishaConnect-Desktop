@@ -169,8 +169,13 @@ public final class Models {
         public String connectionMode = "PROXY"; // PROXY (system proxy) or TUN (full VPN adapter)
         public Map<String, String> processRules = new LinkedHashMap<>(); // exe name (lowercase) -> direct | proxy
         public String themeMode = "DARK";
-        public boolean experimentalDesign = false;
+        public boolean experimentalDesign = true;
+        public int designRevision = 0;
         public boolean newYearTheme = true;
+        public boolean showPacketLoss = false;
+        public boolean paletteEnabled = false;
+        public String accentColor = "#2D9BFF";
+        public String backgroundColor = "#0B1D2F";
 
         public Map<String, Object> toPersistJson() {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -179,7 +184,12 @@ public final class Models {
             m.put("autoConnect", autoConnect); m.put("autoSelectServer", autoSelectServer);
             m.put("killSwitch", killSwitch); m.put("showMemoryUsage", showMemoryUsage); m.put("themeMode", themeMode);
             m.put("experimentalDesign", experimentalDesign);
+            m.put("designRevision", designRevision);
             m.put("newYearTheme", newYearTheme);
+            m.put("showPacketLoss", showPacketLoss);
+            m.put("paletteEnabled", paletteEnabled);
+            m.put("accentColor", accentColor);
+            m.put("backgroundColor", backgroundColor);
             m.put("connectionMode", connectionMode);
             m.put("processRules", new LinkedHashMap<String, Object>(processRules));
             return m;
@@ -204,8 +214,13 @@ public final class Models {
                 if ("direct".equals(action) || "proxy".equals(action)) s.processRules.put(e.getKey().toLowerCase(java.util.Locale.US), action);
             }
             String tm = Json.str(m.get("themeMode")); if (!tm.isEmpty()) s.themeMode = tm;
-            s.experimentalDesign = Json.bool(m.get("experimentalDesign"));
+            s.experimentalDesign = !m.containsKey("experimentalDesign") || Json.bool(m.get("experimentalDesign"));
+            s.designRevision = Json.integer(m.get("designRevision"));
             s.newYearTheme = !m.containsKey("newYearTheme") || Json.bool(m.get("newYearTheme"));
+            s.showPacketLoss = Json.bool(m.get("showPacketLoss"));
+            s.paletteEnabled = Json.bool(m.get("paletteEnabled"));
+            String ac = Json.str(m.get("accentColor")); if (ac.matches("^#[0-9a-fA-F]{6}$")) s.accentColor = ac;
+            String bc = Json.str(m.get("backgroundColor")); if (bc.matches("^#[0-9a-fA-F]{6}$")) s.backgroundColor = bc;
             return s;
         }
     }

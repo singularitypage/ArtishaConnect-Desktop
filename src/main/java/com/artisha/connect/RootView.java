@@ -51,7 +51,7 @@ import java.util.concurrent.TimeUnit;
 
 /** The entire Artisha Connect desktop window is a custom-painted, responsive-retina-safe panel. */
 public final class RootView extends JPanel {
-    public enum Page { HOME, LOCATIONS, PROTECTION, PROCESSES, MORE, LOGS, LEGAL, ABOUT }
+    public enum Page { HOME, LOCATIONS, PROTECTION, PROCESSES, EXPERIMENTS, MORE, LOGS, LEGAL, ABOUT }
 
     private static final int SIDEBAR_W = 236;
     private static final int MAIN_X = 264;
@@ -223,6 +223,7 @@ public final class RootView extends JPanel {
     /** Re-reads themeMode/experimentalDesign from settings and invalidates cached scenery. */
     void reapplyTheme() {
         Theme.apply(store.data.settings.themeMode, store.data.settings.experimentalDesign);
+        if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
         Theme.installDarkUiDefaults();
         setBackground(Theme.BG);
         backdropCache = null; backdropCacheW = -1; backdropCacheH = -1;
@@ -383,6 +384,7 @@ public final class RootView extends JPanel {
                 case LOCATIONS: paintLocations(content); break;
                 case PROTECTION: paintProtection(content); break;
                 case PROCESSES: paintProcesses(content); break;
+                case EXPERIMENTS: paintExperiments(content); break;
                 case MORE: paintMore(content); break;
                 case LOGS: paintLogs(content); break;
                 case LEGAL: paintLegal(content); break;
@@ -439,9 +441,9 @@ public final class RootView extends JPanel {
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 94, SIDEBAR_W - 22, 94);
         Ui.text(g, "НАВИГАЦИЯ", 26, 111, Theme.semibold(9), Theme.TEXT_TERTIARY);
 
-        String[] labels = {"Главная", "Локации", "Защита", "Процессы", "Ещё"};
-        String[] icons = {"home", "globe", "shield", "apps", "more"};
-        Page[] pages = {Page.HOME, Page.LOCATIONS, Page.PROTECTION, Page.PROCESSES, Page.MORE};
+        String[] labels = {"Главная", "Локации", "Защита", "Процессы", "Эксперим. настройки", "Ещё"};
+        String[] icons = {"home", "globe", "shield", "apps", "bolt", "more"};
+        Page[] pages = {Page.HOME, Page.LOCATIONS, Page.PROTECTION, Page.PROCESSES, Page.EXPERIMENTS, Page.MORE};
         int y = 134;
         for (int i = 0; i < labels.length; i++) {
             boolean active = page == pages[i] || (pages[i] == Page.MORE && (page == Page.LOGS || page == Page.LEGAL || page == Page.ABOUT));
@@ -455,10 +457,10 @@ public final class RootView extends JPanel {
             }
             else if (hover) Ui.fillRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.SURFACE_HIGH, 0.55f));
             Ui.icon(g, icons[i], 34, y + 12, 22, active ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY, 1.7f);
-            Ui.text(g, labels[i], 68, y + 11, active ? Theme.bold(13.5f) : Theme.semibold(13.5f), active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
+            Ui.text(g, labels[i], 68, y + (i == 4 ? 13 : 11), active ? (i == 4 ? Theme.bold(12.2f) : Theme.bold(13.5f)) : (i == 4 ? Theme.semibold(12.2f) : Theme.semibold(13.5f)), active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
             final Page target = pages[i];
             addHotspot(16, y, 204, 46, () -> setPage(target));
-            y += 54;
+            y += 48;
         }
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 422, SIDEBAR_W - 22, 422);
         Ui.text(g, "СОСТОЯНИЕ", 26, 439, Theme.semibold(9), Theme.TEXT_TERTIARY);
@@ -479,8 +481,8 @@ public final class RootView extends JPanel {
         addHotspot(16, 460, 204, 88, () -> setPage(ph == Engine.Phase.ERROR ? Page.LOGS : Page.HOME));
 
         Ui.text(g, "ДВИЖОК", 26, 573, Theme.semibold(9), Theme.TEXT_TERTIARY);
-        Ui.fillRound(g, 16, 594, 204, 100, 18, Theme.SURFACE);
-        Ui.strokeRound(g, 16, 594, 204, 100, 18, Theme.OUTLINE_SOFT, 1f);
+        Ui.fillRound(g, 16, 594, 204, 108, 18, Theme.SURFACE);
+        Ui.strokeRound(g, 16, 594, 204, 108, 18, Theme.OUTLINE_SOFT, 1f);
         g.setColor(CoreService.init() ? Theme.CONNECTED : Theme.DANGER); g.fill(new Ellipse2D.Float(30, 612, 6, 6));
         Ui.text(g, "Rust core 0.3.0", 43, 604, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
         Ui.text(g, "JNI · artisha-core-rs", 30, 628, Theme.regular(10), Theme.TEXT_TERTIARY);
@@ -549,7 +551,7 @@ public final class RootView extends JPanel {
             }
             Font f = Theme.semibold(10.5f);
             int tw = Ui.width(g, label, f);
-        int pillW = tw + 40; int px = w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - pillW; int py = 35;
+        int pillW = tw + 40; int px = w - WIN_GROUP_RIGHT - WIN_GROUP_W - 10 - pillW; int py = 35;
             Ui.fillRound(g, px, py, pillW, 30, 15, Theme.CHIP_BG);
             Ui.strokeRound(g, px, py, pillW, 30, 15, Theme.alpha(color, 0.30f), 1f);
             g.setColor(color); g.fill(new Ellipse2D.Float(px + 13, py + 11, 7, 7));
@@ -651,6 +653,10 @@ public final class RootView extends JPanel {
         else { main = "Нажмите для подключения"; sub = selected == null ? "Сначала импортируйте подписку или конфиг" : (store.data.settings.autoSelectServer ? "Авто · лучший сервер" : selected.name + " · " + selected.server); mainColor = Theme.TEXT_PRIMARY; }
         Ui.textCentered(g, Ui.elide(g, main, Theme.bold(19), w - 40), cx, y + h - 71, Theme.bold(19), mainColor);
         Ui.textCentered(g, Ui.elide(g, sub == null ? "" : sub, Theme.regular(11.2f), w - 44), cx, y + h - 40, Theme.regular(11.2f), ph == Engine.Phase.ERROR ? Theme.WARNING : Theme.TEXT_TERTIARY);
+        if (store.data.settings.showPacketLoss) {
+            String loss = packetProbeTotal > 0 ? Math.round(100f * packetProbeFailed / packetProbeTotal) + "%" : "—";
+            Ui.textCentered(g, "Пакеты разрыва: " + loss, cx, y + h - 22, Theme.regular(9.2f), Theme.TEXT_TERTIARY);
+        }
     }
 
     private void powerAction() {
@@ -837,12 +843,13 @@ public final class RootView extends JPanel {
         List<Models.Profile> profiles = store.data.allProfiles();
         if (profiles.isEmpty()) { toast("Нет серверов для проверки", true); return; }
         toast("Проверяю задержку " + profiles.size() + " серверов…", false);
+        packetProbeTotal = profiles.size(); packetProbeFailed = 0;
         Thread t = new Thread(() -> {
             for (Models.Profile p : profiles) {
                 String host = p.server; int port = p.port;
                 long started = System.nanoTime();
                 try (Socket s = new Socket()) { s.connect(new java.net.InetSocketAddress(host, port), 1600); latency.put(p.id, (int) Math.max(1, (System.nanoTime() - started) / 1_000_000)); }
-                catch (Exception e) { latency.remove(p.id); }
+                catch (Exception e) { latency.remove(p.id); packetProbeFailed++; }
                 SwingUtilities.invokeLater(this::repaint);
             }
             SwingUtilities.invokeLater(() -> toast("Проверка задержки завершена", false));
@@ -1170,8 +1177,7 @@ public final class RootView extends JPanel {
             } catch (Exception ignored) {}
             synchronized (activeProcesses) {
                 activeProcesses.clear();
-                int count = 0;
-                for (String n : names) { activeProcesses.add(n); if (++count >= 90) break; }
+                activeProcesses.addAll(names);
             }
             processesRefreshedAt = System.currentTimeMillis();
             processesScanning = false;
@@ -1263,12 +1269,12 @@ public final class RootView extends JPanel {
 
         List<String> snapshot;
         synchronized (activeProcesses) { snapshot = new ArrayList<>(activeProcesses); }
-        int procRows = Math.max(3, Math.min(24, snapshot.size()));
+        int procRows = Math.max(3, snapshot.size());
         int procH = 48 + procRows * 44 + 10;
         Ui.fillRound(g, x, y, cw, procH, 24, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, procH, 24, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "АКТИВНЫЕ ПРОЦЕССЫ · " + snapshot.size(), x + 2, y);
-        int refreshW = 102, refreshX = x + cw - 18 - refreshW - 12; int refreshY = y + 10;
+        int refreshW = 102, refreshX = x + cw - 18 - refreshW - 12; int refreshY = y + 5;
         Ui.fillRound(g, refreshX, refreshY, refreshW, 28, 11, isHover(refreshX, refreshY, refreshW, 28) ? Theme.SURFACE_HIGH : Theme.alpha(Theme.SURFACE_HIGH, 0.6f));
         Ui.icon(g, "refresh", refreshX + 10, refreshY + 7, 14, Theme.ACCENT_SECONDARY, 1.7f);
         Ui.text(g, processesScanning ? "Сканирую…" : "Обновить", refreshX + 29, refreshY + 8, Theme.semibold(10), Theme.ACCENT_SECONDARY);
@@ -1277,7 +1283,7 @@ public final class RootView extends JPanel {
         if (snapshot.isEmpty()) {
             Ui.text(g, processesScanning ? "Сканирую запущенные процессы…" : "Нажмите «Обновить», чтобы увидеть активные процессы.", x + 20, py + 14, Theme.regular(11.2f), Theme.TEXT_SECONDARY);
         } else {
-            for (int i = 0; i < Math.min(snapshot.size(), 24); i++) {
+            for (int i = 0; i < snapshot.size(); i++) {
                 String name = snapshot.get(i);
                 String rule = s.processRules.get(name);
                 Ui.text(g, name, x + 20, py + 11, Theme.semibold(11.6f), Theme.TEXT_PRIMARY);
@@ -1295,7 +1301,6 @@ public final class RootView extends JPanel {
                 g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 20, py + 41, x + cw - 20, py + 41);
                 py += 44;
             }
-            if (snapshot.size() > 24) Ui.text(g, "…и ещё " + (snapshot.size() - 24) + " процессов — добавьте нужный вручную по кнопке «Добавить».", x + 20, py + 4, Theme.regular(10), Theme.TEXT_TERTIARY);
         }
         y += procH + 18;
         Ui.text(g, "Подсказка: при активном подключении конфигурация пересобирается автоматически — настройка вступает в силу сразу.", x + 4, y, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
@@ -1333,7 +1338,7 @@ public final class RootView extends JPanel {
         Ui.fillRound(g, x, y, cw, 222, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, 222, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ОФОРМЛЕНИЕ", x + 2, y);
-        paintToggleRow(g, x + 18, y + 34, cw - 36, "Экспериментальный Discord-дизайн", "Плоские панели без лишних рамок, мягкие скругления, фирменные акценты Artisha", s.experimentalDesign, true, () -> {
+        paintToggleRow(g, x + 18, y + 34, cw - 36, "Discord-тема · основная", "Основной дизайн Artisha Connect: плоские панели без лишних рамок, мягкие скругления", s.experimentalDesign, true, () -> {
             store.data.settings.experimentalDesign = !store.data.settings.experimentalDesign;
             store.save(); reapplyTheme();
             toast(store.data.settings.experimentalDesign ? "Включён экспериментальный Discord-дизайн" : "Возвращён классический дизайн Artisha", false);
@@ -1389,6 +1394,114 @@ public final class RootView extends JPanel {
         toast(on ? "Экспериментальные функции включены · ищу сборку Avalonia" : "Экспериментальные функции выключены", false);
         if (updater != null) { updater.checkAsync(true); }
         repaint();
+    }
+
+    private volatile int packetProbeTotal = 0;
+    private volatile int packetProbeFailed = 0;
+    private static final String[] PALETTE_ACCENTS = {"#2D9BFF", "#61D8FF", "#7C83FF", "#B172FF", "#FF6FB5", "#FF6A78", "#FF9A4D", "#FFD24A", "#4ADE80", "#2ED9B4", "#F0F7FF", "#FFB54D"};
+    private static final String[] PALETTE_BACKGROUNDS = {"#0B1D2F", "#06111F", "#0D1A16", "#1A1024", "#0D1B2A", "#2A1720", "#F7F9FC", "#EEF4FB", "#F8F1E7", "#0A0A0A"};
+
+    private void paintPaletteAction(Graphics2D g, int x, int y, int w, int h, String text, Runnable action) {
+        boolean hover = isHover(x, y, w, h);
+        Ui.fillRound(g, x, y, w, h, 13, hover ? Theme.alpha(Theme.ACCENT, 0.25f) : Theme.alpha(Theme.ACCENT, 0.13f));
+        Ui.strokeRound(g, x, y, w, h, 13, Theme.alpha(Theme.ACCENT_SECONDARY, 0.45f), 1f);
+        Ui.textCentered(g, text, x + w / 2f, y + (h - 14) / 2f, Theme.semibold(10.8f), Theme.TEXT_PRIMARY);
+        addScrolledHotspot(x, y, w, h, action);
+    }
+
+    private void confirmUninstallApplication() {
+        int ans = javax.swing.JOptionPane.showConfirmDialog(this,
+            "Удалить Artisha Connect полностью?\n\nБудут удалены приложение, все профили, настройки, журнал, обновления и данные в AppData. Следы в реестре и ярлыки тоже будут удалены.",
+            "Artisha Connect · Полное удаление", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
+        if (ans != javax.swing.JOptionPane.YES_OPTION) return;
+        try {
+            String app = System.getProperty("jpackage.app-path", "").trim();
+            java.nio.file.Path uninstaller = app.isEmpty() ? null : java.nio.file.Paths.get(app).getParent().resolve("ArtishaUninstall.exe");
+            if (uninstaller != null && java.nio.file.Files.isRegularFile(uninstaller)) {
+                new ProcessBuilder(uninstaller.toString()).start();
+                if (host != null) host.exit(); else System.exit(0);
+            } else toast("Не найден ArtishaUninstall.exe — переустановите текущую версию Artisha Connect.", true);
+        } catch (Exception e) { toast("Не удалось запустить удаление: " + e.getMessage(), true); }
+    }
+
+    private void choosePaletteColor(boolean background) {
+        java.awt.Color current = Theme.parseHexColor(background ? store.data.settings.backgroundColor : store.data.settings.accentColor, background ? Theme.BG : Theme.ACCENT);
+        java.awt.Color picked = javax.swing.JColorChooser.showDialog(this, background ? "Цвет фона приложения" : "Цвет акцента приложения", current);
+        if (picked == null) return;
+        if (background) store.data.settings.backgroundColor = Theme.toHex(picked); else store.data.settings.accentColor = Theme.toHex(picked);
+        store.save(); reapplyTheme(); toast("Цветовая палитра применена", false);
+    }
+
+    private void applyPalettePreset(boolean background, String hex) {
+        if (background) store.data.settings.backgroundColor = hex; else store.data.settings.accentColor = hex;
+        store.save(); reapplyTheme(); toast("Цветовая палитра применена", false);
+    }
+
+    private void paintExperiments(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        paintHeader(g, "Экспериментальные настройки", "Новые возможности, которые можно включить отдельно", false);
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.EXPERIMENTS, 0);
+        int y = 112 - sc;
+        Models.Settings s = store.data.settings;
+        Ui.fillRound(g, x, y, cw, 162, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 162, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ЭКСПЕРИМЕНТАЛЬНЫЕ ВОЗМОЖНОСТИ", x + 2, y);
+        paintToggleRow(g, x + 18, y + 36, cw - 36, "Пакеты разрыва", "Показывать на главной долю разорванных проверочных пакетов (packet loss)", s.showPacketLoss, true, () -> {
+            store.data.settings.showPacketLoss = !store.data.settings.showPacketLoss; store.save(); repaint();
+            toast(store.data.settings.showPacketLoss ? "Отображение пакетов разрыва включено" : "Отображение пакетов разрыва выключено", false);
+        });
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 96, x + cw - 18, y + 96);
+        paintToggleRow(g, x + 18, y + 98, cw - 36, "Цветовая палитра", "Разрешить менять акцент и задний фон всего приложения", s.paletteEnabled, true, () -> {
+            store.data.settings.paletteEnabled = !store.data.settings.paletteEnabled; store.save(); reapplyTheme();
+            toast(store.data.settings.paletteEnabled ? "Цветовая палитра включена" : "Возвращена основная палитра Artisha", false);
+        });
+        y += 178;
+
+        if (s.paletteEnabled) {
+            int pcw = cw;
+            Ui.fillRound(g, x, y, pcw, 300, 26, Theme.SURFACE);
+            Ui.strokeRound(g, x, y, pcw, 300, 26, Theme.OUTLINE_SOFT, 1f);
+            paintSectionLabel(g, "ЦВЕТОВАЯ ПАЛИТРА", x + 2, y);
+            Ui.text(g, "Акцент", x + 18, y + 35, Theme.semibold(12.6f), Theme.TEXT_PRIMARY);
+            Ui.textRight(g, s.accentColor.toUpperCase(Locale.US), x + pcw - 18, y + 34, Theme.medium(11.5f), Theme.TEXT_SECONDARY);
+            int sx = x + 18; int sw = 30; int gap = 8;
+            for (String hex : PALETTE_ACCENTS) {
+                Ui.fillRound(g, sx, y + 56, sw, sw, sw / 2f, Theme.parseHexColor(hex, Theme.ACCENT));
+                if (hex.equalsIgnoreCase(s.accentColor)) Ui.strokeRound(g, sx - 3, y + 53, sw + 6, sw + 6, (sw + 6) / 2f, Theme.TEXT_PRIMARY, 2f);
+                final String hx = hex;
+                addScrolledHotspot(sx, y + 56, sw, sw, () -> applyPalettePreset(false, hx));
+                sx += sw + gap;
+            }
+            Ui.text(g, "Фон и поверхности", x + 18, y + 104, Theme.semibold(12.6f), Theme.TEXT_PRIMARY);
+            Ui.textRight(g, s.backgroundColor.toUpperCase(Locale.US), x + pcw - 18, y + 104, Theme.medium(11.5f), Theme.TEXT_SECONDARY);
+            sx = x + 18;
+            for (String hex : PALETTE_BACKGROUNDS) {
+                Ui.fillRound(g, sx, y + 126, sw, sw, 10, Theme.parseHexColor(hex, Theme.BG));
+                if (hex.equalsIgnoreCase(s.backgroundColor)) Ui.strokeRound(g, sx - 3, y + 123, sw + 6, sw + 6, 13, Theme.TEXT_PRIMARY, 2f);
+                final String hx = hex;
+                addScrolledHotspot(sx, y + 126, sw, sw, () -> applyPalettePreset(true, hx));
+                sx += sw + gap;
+            }
+            int bw = (pcw - 36 - 12) / 2;
+            paintPaletteAction(g, x + 18, y + 172, bw, 38, "Выбрать цвет акцента…", () -> choosePaletteColor(false));
+            paintPaletteAction(g, x + 30 + bw, y + 172, bw, 38, "Выбрать цвет фона…", () -> choosePaletteColor(true));
+            Ui.text(g, "Цвет применяется ко всему приложению: фон, панели, рамки, акценты и текст.", x + 18, y + 224, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+            y += 318;
+        } else {
+            Ui.fillRound(g, x, y, cw, 54, 18, Theme.SURFACE);
+            Ui.strokeRound(g, x, y, cw, 54, 18, Theme.OUTLINE_SOFT, 1f);
+            Ui.text(g, "Включите «Цветовая палитра», чтобы выбрать акцент и задний фон всего приложения.", x + 18, y + 16, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+            y += 68;
+        }
+        Ui.text(g, "Пакеты разрыва считаются по результатам последней проверки доступности серверов (кнопка «Пинг»).", x + 4, y + 2, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        y += 40;
+        paintSectionLabel(g, "УДАЛЕНИЕ ПРИЛОЖЕНИЯ", x + 2, y);
+        y += 24;
+        paintLinkRow(g, x, y, cw, 64, "trash", "Удалить Artisha Connect полностью", "Удалить приложение, профили, настройки, журнал и все следы из AppData и реестра", "Удалить", this::confirmUninstallApplication);
+        y += 84;
+        maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN));
+        scrolls.put(Page.EXPERIMENTS, clamp(sc, 0, maxPageScroll));
     }
 
     private void updateAction() {
@@ -1606,6 +1719,10 @@ public final class RootView extends JPanel {
         int w = getWidth(), h = getHeight();
         paintSubHeader(g, "Журнал подключений", "События sing-box, системного прокси и приложения");
         paintSmallHeaderButton(g, "Очистить", w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - 80, 38, () -> { store.logs.clear(); repaint(); });
+        paintSmallHeaderButton(g, "Отправить", w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - 252, 38, () -> {
+            toast("Отправляю журнал разработчику…", false);
+            Thread t = new Thread(() -> { boolean ok = TelemetryService.sendNow(store, engine, true); SwingUtilities.invokeLater(() -> toast(ok ? "Журнал отправлен разработчику" : "Не удалось отправить журнал — нужен интернет", !ok)); }, "artisha-log-send"); t.setDaemon(true); t.start();
+        });
         paintSmallHeaderButton(g, "Скопировать", w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - 166, 38, () -> {
             StringBuilder b = new StringBuilder();
             for (Store.LogEntry e : store.snapshotLogs()) b.append(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(e.timestamp))).append("  ").append(e.message).append("\n");

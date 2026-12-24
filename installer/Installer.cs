@@ -525,7 +525,8 @@ namespace ArtishaInstall {
             ps.Append("Set-ItemProperty -Path $key -Name Publisher -Value 'Artisha Studio'\n");
             ps.Append("Set-ItemProperty -Path $key -Name InstallLocation -Value " + Ps(target) + "\n");
             ps.Append("Set-ItemProperty -Path $key -Name DisplayIcon -Value " + Ps(icon + ",0") + "\n");
-            ps.Append("Set-ItemProperty -Path $key -Name UninstallString -Value " + Ps("powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(target, "uninstall.ps1") + "\"") + "\n");
+            ps.Append("Set-ItemProperty -Path $key -Name UninstallString -Value " + Ps(Path.Combine(target, "ArtishaUninstall.exe")) + "\n");
+            ps.Append("Set-ItemProperty -Path $key -Name QuietUninstallString -Value " + Ps("\"" + Path.Combine(target, "ArtishaUninstall.exe") + "\" --silent") + "\n");
             ps.Append("Set-ItemProperty -Path $key -Name NoModify -Value 1 -Type DWord\n");
             ps.Append("Set-ItemProperty -Path $key -Name NoRepair -Value 1 -Type DWord\n");
             ps.Append("Set-ItemProperty -Path $key -Name EstimatedSize -Value $size -Type DWord\n");

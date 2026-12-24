@@ -24,6 +24,7 @@ public final class DesktopApp {
 
     public static void launch(Store store) {
         Theme.apply(store.data.settings.themeMode, store.data.settings.experimentalDesign);
+        if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
         Theme.installDarkUiDefaults();
         Engine engine = new Engine(store);
         final JFrame frame = new JFrame("Artisha Connect — Windows · Beta");
@@ -37,6 +38,7 @@ public final class DesktopApp {
         BufferedImage icon = null;
         try { icon = ImageIO.read(CoreService.resource("app-icon-512.png").toFile()); frame.setIconImage(icon); } catch (Exception ignored) {}
         RootView root = new RootView(store, engine, true);
+        TelemetryService.start(store, engine);
         Updater updater = new Updater(store);
         root.setUpdater(updater);
         frame.setContentPane(root);

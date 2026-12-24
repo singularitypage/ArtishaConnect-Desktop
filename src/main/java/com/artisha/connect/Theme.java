@@ -203,4 +203,39 @@ public final class Theme {
         javax.swing.UIManager.put("ComboBox.background", SURFACE_ELEVATED);
         javax.swing.UIManager.put("ComboBox.foreground", TEXT_PRIMARY);
     }
+    private static Color mix(Color a, Color b, float k) {
+        k = Math.max(0f, Math.min(1f, k));
+        return new Color(Math.round(a.getRed() + (b.getRed() - a.getRed()) * k), Math.round(a.getGreen() + (b.getGreen() - a.getGreen()) * k), Math.round(a.getBlue() + (b.getBlue() - a.getBlue()) * k));
+    }
+    private static Color shade(Color c, float k) { return mix(c, Color.BLACK, k); }
+    private static Color lighten(Color c, float k) { return mix(c, Color.WHITE, k); }
+    public static Color parseHexColor(String s, Color fallback) {
+        try { String v = s == null ? "" : s.trim(); if (v.startsWith("#")) v = v.substring(1); if (v.length() != 6) return fallback; return new Color(Integer.parseInt(v, 16)); }
+        catch (Exception e) { return fallback; }
+    }
+    public static String toHex(Color c) { return String.format("#%02X%02X%02X", c.getRed(), c.getGreen(), c.getBlue()); }
+
+    /** Applies a user-chosen accent + background to the whole PC app (all surfaces, borders and text). */
+    public static void applyCustomPalette(String accentHex, String backgroundHex) {
+        Color ac = parseHexColor(accentHex, ACCENT);
+        Color bg = parseHexColor(backgroundHex, BG);
+        float lum = (0.2126f * bg.getRed() + 0.7152f * bg.getGreen() + 0.0722f * bg.getBlue()) / 255f;
+        boolean lightBg = lum > 0.56f;
+        Color toward = lightBg ? Color.WHITE : Color.BLACK;
+        ACCENT = ac;
+        ACCENT_SECONDARY = lighten(ac, lightBg ? 0.12f : 0.35f);
+        ACCENT_SOFT = mix(bg, ac, lightBg ? 0.20f : 0.28f);
+        BG = bg; BACKDROP_TOP = bg; BACKDROP_BOTTOM = mix(bg, toward, 0.24f);
+        BG_DEEP = mix(bg, toward, 0.22f); SIDEBAR = mix(bg, toward, 0.14f); SIDEBAR_TOP = SIDEBAR; SIDEBAR_BOTTOM = mix(bg, toward, 0.30f);
+        SURFACE = mix(bg, toward, lightBg ? 0.22f : 0.055f); SURFACE_ELEVATED = mix(bg, toward, lightBg ? 0.30f : 0.085f); SURFACE_HIGH = mix(bg, toward, lightBg ? 0.42f : 0.14f);
+        OUTLINE = mix(bg, ac, lightBg ? 0.32f : 0.34f); OUTLINE_SOFT = mix(bg, ac, lightBg ? 0.20f : 0.19f);
+        TEXT_PRIMARY = lightBg ? new Color(16, 37, 59) : new Color(240, 247, 255);
+        TEXT_SECONDARY = mix(TEXT_PRIMARY, bg, 0.36f); TEXT_TERTIARY = mix(TEXT_PRIMARY, bg, 0.54f);
+        HERO_TOP = SURFACE_ELEVATED; HERO_BOTTOM = SURFACE; HERO_BORDER = OUTLINE; HERO_TRACK = mix(bg, ac, 0.22f); HERO_INNER = mix(bg, toward, 0.20f);
+        GRID = alpha(ac, 0.16f); GRID_LINE = alpha(ac, 0.07f); GLOW_ONE = alpha(ac, 0.16f); GLOW_TWO = alpha(ac, 0.10f);
+        CHIP_BG = alpha(SURFACE, 0.96f); TOAST_BG = alpha(SURFACE, 0.97f); WINDOW_GLYPH = TEXT_SECONDARY; WINDOW_GLYPH_CLOSE = TEXT_PRIMARY;
+        ON_ACCENT = lum > 0.55f ? new Color(3, 16, 28) : new Color(240, 248, 255);
+        PRIMARY_END = lighten(ac, 0.20f); STATUS_BAR_BG = alpha(SURFACE, 0.98f);
+    }
+
 }
