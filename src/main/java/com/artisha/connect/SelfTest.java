@@ -40,6 +40,11 @@ public final class SelfTest {
             check("Demo Node".equals(profiles.get(0).name), "Rust profile name decoding");
             String xray = "{\"outbounds\":[{\"tag\":\"X\",\"protocol\":\"vless\",\"settings\":{\"vnext\":[{\"address\":\"example.org\",\"port\":443,\"users\":[{\"id\":\"11111111-1111-4111-8111-111111111111\"}]}]},\"streamSettings\":{\"network\":\"ws\",\"security\":\"tls\",\"wsSettings\":{\"path\":\"/ws\"}}}]}";
             check(CoreService.parseText(xray, "local-xray").get(0).type.equals("vless"), "Rust parses Xray JSON");
+            String xrayArray = "[" + xray.replaceFirst("\\{", "{\"remarks\":\"Регион A\",") + "," + xray.replaceFirst("\\{", "{\"remarks\":\"Регион B\",") + "]";
+            List<Models.Profile> arrayProfiles = CoreService.parseText(xrayArray, "local-xray-array");
+            check(arrayProfiles.size() == 2 && !arrayProfiles.get(0).id.equals(arrayProfiles.get(1).id)
+                && arrayProfiles.get(0).name.contains("Регион A") && arrayProfiles.get(0).id.equals(String.valueOf(arrayProfiles.get(0).outbound.get("tag"))),
+                "Happ array of Xray configs expands with region names and unique tags");
             String wg = "[Interface]\nPrivateKey = private=\nAddress = 10.0.0.2/32\n[Peer]\nPublicKey = pub=\nEndpoint = wg.example.org:51820\nAllowedIPs = 0.0.0.0/0\n";
             check(CoreService.parseText(wg, "local-wg").get(0).isWireGuard(), "Rust parses WireGuard .conf");
 
@@ -107,6 +112,11 @@ public final class SelfTest {
   reopened.data.settings.showMemoryUsage = true; reopened.data.settings.autoSelectServer = true; reopened.data.settings.newYearTheme = false; reopened.save();
   Store reopened2 = new Store(tmp.resolve("data"));
   check(reopened2.data.settings.showMemoryUsage && reopened2.data.settings.autoSelectServer && !reopened2.data.settings.newYearTheme, "New settings persisted");
+            check(new Models.Settings().pingWithoutVpn, "Ping without VPN is ON by default on desktop");
+            check(!new Models.Settings().pauseZapret, "Zapret pause is opt-in by default");
+            reopened2.data.settings.pingWithoutVpn = false; reopened2.data.settings.pauseZapret = true; reopened2.save();
+            Store reopened3 = new Store(tmp.resolve("data"));
+            check(!reopened3.data.settings.pingWithoutVpn && reopened3.data.settings.pauseZapret, "Ping and Zapret settings persisted");
 
             // Remote metadata + redaction through Rust
             Models.RemoteMeta meta = CoreService.parseRemoteMetadata("upload=100; download=250; total=1000; expire=1780000000", "12");

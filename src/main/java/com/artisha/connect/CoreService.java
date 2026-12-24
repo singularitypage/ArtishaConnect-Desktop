@@ -77,10 +77,18 @@ public final class CoreService {
         Map<String, Object> response;
         try { response = Json.object(Json.parse(responseText)); }
         catch (Exception e) { throw new IllegalArgumentException("Некорректный ответ Rust-ядра"); }
-        if (!Json.bool(response.get("ok"))) throw new IllegalArgumentException(Json.str(response.get("error")).isEmpty() ? "Формат не распознан" : Json.str(response.get("error")));
+        if (!Json.bool(response.get("ok"))) {
+            List<Models.Profile> thirdParty = ThirdPartySubscriptions.tryParse(input, sourceId);
+            if (!thirdParty.isEmpty()) return thirdParty;
+            throw new IllegalArgumentException(Json.str(response.get("error")).isEmpty() ? "Формат не распознан" : Json.str(response.get("error")));
+        }
         List<Models.Profile> result = new ArrayList<>();
         for (Object item : Json.array(response.get("profiles"))) result.add(Models.Profile.fromJson(Json.object(item)));
-        if (result.isEmpty()) throw new IllegalArgumentException("В подписке не найдено поддерживаемых профилей");
+        if (result.isEmpty()) {
+            List<Models.Profile> thirdParty = ThirdPartySubscriptions.tryParse(input, sourceId);
+            if (!thirdParty.isEmpty()) return thirdParty;
+            throw new IllegalArgumentException("В подписке не найдено поддерживаемых профилей");
+        }
         return result;
     }
 

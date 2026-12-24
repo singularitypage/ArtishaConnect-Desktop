@@ -173,6 +173,8 @@ public final class Models {
         public int designRevision = 0;
         public boolean newYearTheme = true;
         public boolean showPacketLoss = false;
+        public boolean pingWithoutVpn = true;
+        public boolean pauseZapret = false;
         public boolean paletteEnabled = false;
         public String accentColor = "#2D9BFF";
         public String backgroundColor = "#0B1D2F";
@@ -187,6 +189,8 @@ public final class Models {
             m.put("designRevision", designRevision);
             m.put("newYearTheme", newYearTheme);
             m.put("showPacketLoss", showPacketLoss);
+            m.put("pingWithoutVpn", pingWithoutVpn);
+            m.put("pauseZapret", pauseZapret);
             m.put("paletteEnabled", paletteEnabled);
             m.put("accentColor", accentColor);
             m.put("backgroundColor", backgroundColor);
@@ -218,6 +222,8 @@ public final class Models {
             s.designRevision = Json.integer(m.get("designRevision"));
             s.newYearTheme = !m.containsKey("newYearTheme") || Json.bool(m.get("newYearTheme"));
             s.showPacketLoss = Json.bool(m.get("showPacketLoss"));
+            s.pingWithoutVpn = !m.containsKey("pingWithoutVpn") || Json.bool(m.get("pingWithoutVpn"));
+            s.pauseZapret = Json.bool(m.get("pauseZapret"));
             s.paletteEnabled = Json.bool(m.get("paletteEnabled"));
             String ac = Json.str(m.get("accentColor")); if (ac.matches("^#[0-9a-fA-F]{6}$")) s.accentColor = ac;
             String bc = Json.str(m.get("backgroundColor")); if (bc.matches("^#[0-9a-fA-F]{6}$")) s.backgroundColor = bc;

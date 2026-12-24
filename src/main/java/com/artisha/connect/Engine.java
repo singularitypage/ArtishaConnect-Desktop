@@ -24,6 +24,7 @@ public final class Engine {
     public final int mixedPort = 2080;
     public final int clashPort = 19099;
     private final Store store;
+    private final ZapretGuard zapretGuard;
     private final Path backupFile;
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
     private final List<Thread> readers = new CopyOnWriteArrayList<>();
@@ -40,11 +41,15 @@ public final class Engine {
 
     public Engine(Store store) {
         this.store = store;
+        this.zapretGuard = new ZapretGuard(store);
         this.backupFile = store.dataDir.resolve("system-proxy-backup.json");
         Runtime.getRuntime().addShutdownHook(new Thread(this::shutdown, "artisha-shutdown"));
         // If an earlier process crashed, put the user's proxy settings back before the app is used.
         try { SystemProxy.restoreIfStale(backupFile, s -> store.addLog(2, s)); } catch (Exception ignored) {}
+        try { zapretGuard.recoverStale(); } catch (Exception ignored) {}
     }
+
+    public ZapretGuard zapretGuard() { return zapretGuard; }
 
     public void addListener(Runnable listener) { listeners.add(listener); }
     private void notifyListeners() { for (Runnable r : listeners) try { r.run(); } catch (Exception ignored) {} }
@@ -127,6 +132,10 @@ public final class Engine {
             try {
                 Models.Profile selected = store.data.selectedProfile();
                 if (selected == null) throw new IllegalStateException("Сначала добавьте подписку или выберите профиль");
+                if (store.data.settings.pauseZapret) {
+                    boolean paused = zapretGuard.suspendForVpn();
+                    if (paused) store.addLog(1, "Zapret приостановлен на время VPN");
+                }
                 if (!CoreService.init()) throw new IllegalStateException("Rust-ядро недоступно: " + CoreService.loadError());
                 boolean tun = "TUN".equalsIgnoreCase(store.data.settings.connectionMode);
                 if (tun && !isElevated()) throw new IllegalStateException("TUN-режим требует прав администратора. Запустите Artisha Connect от имени администратора или выберите «Системный прокси» в разделе «Защита».");
@@ -193,6 +202,7 @@ public final class Engine {
                 if (p != null) { p.destroy(); try { p.waitFor(1, TimeUnit.SECONDS); } catch (Exception ignored) {} if (p.isAlive()) p.destroyForcibly(); }
                 process = null;
                 SystemProxy.restore(backupFile, s -> store.addLog(1, s));
+                try { zapretGuard.restore(); } catch (Exception ignored) {}
                 phase = Phase.ERROR;
                 store.addLog(3, "Ошибка подключения: " + msg);
                 notifyListeners();
@@ -212,6 +222,7 @@ public final class Engine {
                 p.destroy();
                 try { if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly(); } catch (Exception ignored) {}
             }
+            try { zapretGuard.restore(); } catch (Exception ignored) {}
             Thread s = statsThread; statsThread = null; if (s != null) s.interrupt();
             connectedProfileId = "";
             connectedAt = 0;
@@ -228,6 +239,7 @@ public final class Engine {
         Process p = process;
         if (p != null) { p.destroy(); try { if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroyForcibly(); } catch (Exception ignored) {} }
         process = null;
+        try { zapretGuard.restore(); } catch (Exception ignored) {}
     }
 
     private void startStats() {

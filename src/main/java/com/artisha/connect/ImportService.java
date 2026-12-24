@@ -53,33 +53,53 @@ public final class ImportService {
     }
 
     public static Downloaded download(String url) throws Exception {
-        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
-        connection.setConnectTimeout(15000);
-        connection.setReadTimeout(30000);
-        connection.setInstanceFollowRedirects(true);
-        connection.setRequestMethod("GET");
-        connection.setRequestProperty("User-Agent", "ArtishaConnectPC/1.0.0 (sing-box 1.14.10)");
-        connection.setRequestProperty("Accept", "application/json, application/yaml, text/yaml, text/plain, */*");
-        connection.setRequestProperty("Cache-Control", "no-cache");
-        try {
-            int code = connection.getResponseCode();
-            if (code < 200 || code > 299) throw new IllegalArgumentException("Сервер подписки ответил HTTP " + code);
-            if (connection.getURL().getProtocol().equalsIgnoreCase("http")) throw new IllegalArgumentException("Подписка перенаправлена на незащищённый HTTP");
-            byte[] bytes = readLimited(connection.getInputStream(), 5 * 1024 * 1024);
-            if (bytes.length >= 2 && (bytes[0] & 0xff) == 0x1f && (bytes[1] & 0xff) == 0x8b) {
-                bytes = readLimited(new GZIPInputStream(new java.io.ByteArrayInputStream(bytes)), 5 * 1024 * 1024);
+        // Providers often sniff User-Agent and either deny generic clients or return different
+        // payloads (Happ/Incy, v2rayNG, Clash). Try the app UA first, then retry only on an
+        // access-style response with common subscription clients. This is what makes a link
+        // like an external Happ subscription return data instead of HTTP 403.
+        String[] agents = {
+            "ArtishaConnectPC/1.0.0 (sing-box 1.14.10)",
+            "Happ",
+            "v2rayNG/1.9.30",
+            "Clash/1.18.0"
+        };
+        int lastCode = 0;
+        for (String agent : agents) {
+            HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+            try {
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(30000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setRequestMethod("GET");
+                connection.setRequestProperty("User-Agent", agent);
+                connection.setRequestProperty("Accept", "application/json, application/yaml, text/yaml, text/plain, */*");
+                connection.setRequestProperty("Cache-Control", "no-cache");
+                int code = connection.getResponseCode();
+                if (code >= 200 && code < 300) {
+                    if (connection.getURL().getProtocol().equalsIgnoreCase("http")) throw new IllegalArgumentException("Подписка перенаправлена на незащищённый HTTP");
+                    byte[] bytes = readLimited(connection.getInputStream(), 5 * 1024 * 1024);
+                    if (bytes.length >= 2 && (bytes[0] & 0xff) == 0x1f && (bytes[1] & 0xff) == 0x8b) {
+                        bytes = readLimited(new GZIPInputStream(new java.io.ByteArrayInputStream(bytes)), 5 * 1024 * 1024);
+                    }
+                    String text = new String(bytes, StandardCharsets.UTF_8);
+                    String userinfo = connection.getHeaderField("Subscription-Userinfo");
+                    String interval = connection.getHeaderField("Profile-Update-Interval");
+                    return new Downloaded(text, userinfo == null ? "" : userinfo, interval == null ? "" : interval);
+                }
+                lastCode = code;
+                if (code != 403 && code != 406 && code != 451) {
+                    throw new IllegalArgumentException("Сервер подписки ответил HTTP " + code);
+                }
+            } catch (IllegalArgumentException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Не удалось загрузить подписку: " + (e.getMessage() == null ? "ошибка сети" : e.getMessage()));
+            } finally {
+                connection.disconnect();
             }
-            String text = new String(bytes, StandardCharsets.UTF_8);
-            String userinfo = connection.getHeaderField("Subscription-Userinfo");
-            String interval = connection.getHeaderField("Profile-Update-Interval");
-            return new Downloaded(text, userinfo == null ? "" : userinfo, interval == null ? "" : interval);
-        } catch (IllegalArgumentException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Не удалось загрузить подписку: " + (e.getMessage() == null ? "ошибка сети" : e.getMessage()));
-        } finally {
-            connection.disconnect();
         }
+        throw new IllegalArgumentException("Сервер подписки ответил HTTP " + lastCode +
+            ". Это может быть защита провайдера по адресу, стране или User-Agent. Подключите рабочий VPN и повторите импорт, либо вставьте содержимое подписки (ссылку или JSON) файлом.");
     }
 
     private static byte[] readLimited(InputStream input, int max) throws Exception {

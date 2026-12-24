@@ -81,6 +81,9 @@ public final class RootView extends JPanel {
     private int windowResizeStartX, windowResizeStartY;
     private MemoryMonitor.Snapshot memory;
     private final Map<String, Integer> latency = new ConcurrentHashMap<>();
+    private final java.util.concurrent.atomic.AtomicBoolean pingRunning = new java.util.concurrent.atomic.AtomicBoolean(false);
+    private volatile long lastAutoPingAt = 0L;
+    private static final long PING_AUTO_INTERVAL_MS = 15_000L;
     private volatile String toast;
     private long toastUntil;
     private boolean toastError;
@@ -179,6 +182,17 @@ public final class RootView extends JPanel {
                     SwingUtilities.invokeLater(this::repaint);
                 } catch (Throwable ignored) {}
             }, 0, 2, TimeUnit.SECONDS);
+            // Automatic TCP latency probe: starts with the window, repeats every 15s while
+            // "Пинг без VPN" is on (default). No manual button press needed any more.
+            memoryExecutor.scheduleWithFixedDelay(() -> {
+                try {
+                    if (!live || !isShowing() || store == null || store.data == null) return;
+                    if (!store.data.settings.pingWithoutVpn) return;
+                    if (System.currentTimeMillis() - lastAutoPingAt < PING_AUTO_INTERVAL_MS) return;
+                    lastAutoPingAt = System.currentTimeMillis();
+                    startPing(true);
+                } catch (Throwable ignored) {}
+            }, 600, 1000, TimeUnit.MILLISECONDS);
             // One adaptive clock: 60 fps while connecting/disconnecting (smooth ring animation),
             // 25 fps for the connected pulse, ~12 fps for slow snow when idle, and zero paints when
             // the window is hidden or the screen is static.
@@ -839,20 +853,30 @@ public final class RootView extends JPanel {
         if (wasActive) engine.reconnectAsync(); else repaint();
     }
 
-    private void startPing() {
+    private void startPing() { startPing(false); }
+
+    private void startPing(boolean quiet) {
+        if (!pingRunning.compareAndSet(false, true)) return;
         List<Models.Profile> profiles = store.data.allProfiles();
-        if (profiles.isEmpty()) { toast("Нет серверов для проверки", true); return; }
-        toast("Проверяю задержку " + profiles.size() + " серверов…", false);
+        if (profiles.isEmpty()) {
+            pingRunning.set(false);
+            if (!quiet) toast("Нет серверов для проверки", true);
+            return;
+        }
+        if (!quiet) toast("Проверяю задержку " + profiles.size() + " серверов…", false);
         packetProbeTotal = profiles.size(); packetProbeFailed = 0;
         Thread t = new Thread(() -> {
-            for (Models.Profile p : profiles) {
-                String host = p.server; int port = p.port;
-                long started = System.nanoTime();
-                try (Socket s = new Socket()) { s.connect(new java.net.InetSocketAddress(host, port), 1600); latency.put(p.id, (int) Math.max(1, (System.nanoTime() - started) / 1_000_000)); }
-                catch (Exception e) { latency.remove(p.id); packetProbeFailed++; }
-                SwingUtilities.invokeLater(this::repaint);
-            }
-            SwingUtilities.invokeLater(() -> toast("Проверка задержки завершена", false));
+            try {
+                for (Models.Profile p : profiles) {
+                    if (!store.data.settings.pingWithoutVpn) break;
+                    String host = p.server; int port = p.port;
+                    long started = System.nanoTime();
+                    try (Socket s = new Socket()) { s.connect(new java.net.InetSocketAddress(host, port), 1600); latency.put(p.id, (int) Math.max(1, (System.nanoTime() - started) / 1_000_000)); }
+                    catch (Exception e) { latency.remove(p.id); packetProbeFailed++; }
+                    SwingUtilities.invokeLater(this::repaint);
+                }
+                if (!quiet) SwingUtilities.invokeLater(() -> toast("Проверка задержки завершена", false));
+            } finally { pingRunning.set(false); }
         }, "artisha-ping");
         t.setDaemon(true); t.start();
     }
@@ -1357,15 +1381,42 @@ public final class RootView extends JPanel {
         });
         y += 240;
 
-        Ui.fillRound(g, x, y, cw, 240, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 240, 26, Theme.OUTLINE_SOFT, 1f);
+        Ui.fillRound(g, x, y, cw, 300, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 300, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ДИАГНОСТИКА", x + 2, y);
         paintToggleRow(g, x + 18, y + 34, cw - 36, "Показывать ОЗУ на главной", "Реальное потребление процесса из Windows (как в Диспетчере задач) · обновление каждые 2 секунды", s.showMemoryUsage, true, () -> { store.data.settings.showMemoryUsage = !s.showMemoryUsage; store.save(); repaint(); });
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 98, x + cw - 18, y + 98);
         paintLinkRow(g, x + 18, y + 102, cw - 36, 52, "history", "Журнал подключений", "События sing-box, системного прокси и приложения", store.logs.size() > 0 ? String.valueOf(store.logs.size()) : null, () -> setPage(Page.LOGS));
         paintLinkRow(g, x + 18, y + 156, cw - 36, 52, "doc", "Скопировать диагностику", "Версия, движок, профили, состояние соединения", null, this::copyDiagnostics);
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 210, x + cw - 18, y + 210);
+        paintToggleRow(g, x + 18, y + 212, cw - 36, "Пинг без VPN", "Показывать задержку серверов сразу при запуске, даже если VPN ещё выключен · обновление каждые 15 секунд", s.pingWithoutVpn, true, () -> {
+            store.data.settings.pingWithoutVpn = !store.data.settings.pingWithoutVpn; store.save();
+            if (store.data.settings.pingWithoutVpn) { lastAutoPingAt = 0L; startPing(true); }
+            else { latency.clear(); packetProbeTotal = 0; packetProbeFailed = 0; }
+            repaint(); toast(store.data.settings.pingWithoutVpn ? "Пинг без VPN включён" : "Пинг без VPN выключен", false);
+        });
 
-        int cy = y + 258;
+        int zy = y + 318;
+        Ui.fillRound(g, x, zy, cw, 132, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, zy, cw, 132, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "СОВМЕСТИМОСТЬ · ZAPRET", x + 2, zy);
+        paintToggleRow(g, x + 18, zy + 34, cw - 36, "Пауза Zapret на время VPN", "Останавливает winws / GoodbyeDPI, временно сбрасывает прокси и DNS-кеш; выключение возвращает Zapret и отключает VPN", s.pauseZapret, true, () -> {
+            if (!store.data.settings.pauseZapret) {
+                if (store.data.selectedProfile() == null) { toast("Сначала выберите сервер для подключения", true); return; }
+                store.data.settings.pauseZapret = true; store.save(); repaint();
+                toast("Приостанавливаю Zapret и подключаю VPN…", false);
+                if (engine.isActive()) engine.reconnectAsync(); else engine.connectAsync();
+            } else {
+                store.data.settings.pauseZapret = false; store.save(); repaint();
+                if (engine.phase() != Engine.Phase.DISCONNECTED) engine.disconnectAsync(); else engine.zapretGuard().restore();
+                toast("Возвращаю Zapret и отключаю VPN…", false);
+            }
+        });
+        String zState = engine.zapretGuard().isPaused()
+            ? "Zapret сейчас на паузе — процессы и сетевые настройки сохранены до отключения"
+            : "Остановит Zapret перед подключением; после выключения вернёт процессы и настройки сети";
+        Ui.text(g, zState, x + 18, zy + 102, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        int cy = zy + 150;
         Ui.fillRound(g, x, cy, cw, 144, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, cy, cw, 144, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ДОКУМЕНТЫ", x + 2, cy);
