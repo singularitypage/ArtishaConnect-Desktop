@@ -178,7 +178,22 @@ public partial class MainWindow : Window
         HeroArcB.Stroke = new SolidColorBrush(ThemeManager.GetColor("ACCENT"));
         var glyphColor = st == LabEngineState.Error ? ThemeManager.GetColor("DANGER") : st == LabEngineState.Connected ? ThemeManager.GetColor("ACCENT_SECONDARY") : ThemeManager.GetColor("TEXT_SECONDARY");
         HeroPowerPath.Fill = new SolidColorBrush(glyphColor); HeroShieldPath.Stroke = new SolidColorBrush(glyphColor);
-        HeroHalo.Opacity = st == LabEngineState.Connected ? 0.045 : 0;
+        if (st == LabEngineState.Connected)
+        {
+            var hc = ThemeManager.GetColor("ACCENT_SECONDARY");
+            HeroHalo.Fill = new RadialGradientBrush
+            {
+                Center = new RelativePoint(0.5, 0.5, RelativeUnit.Relative), GradientOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative), Radius = 0.5,
+                GradientStops =
+                {
+                    new GradientStop(Color.FromArgb(0, hc.R, hc.G, hc.B), 0.5),
+                    new GradientStop(Color.FromArgb(36, hc.R, hc.G, hc.B), 0.77),
+                    new GradientStop(Color.FromArgb(0, hc.R, hc.G, hc.B), 1)
+                }
+            };
+            HeroHalo.Opacity = 1;
+        }
+        else HeroHalo.Opacity = 0;
 
         ModeCard.IsVisible = !s.ShowMemoryUsage;
         MemoryCard.IsVisible = s.ShowMemoryUsage;
@@ -437,30 +452,36 @@ public partial class MainWindow : Window
     private void SetConnectionMode(string mode)
     {
         var s = _store.Data.Settings;
+        if (mode == "TUN" && !LabEngine.IsElevated()) { _ = PromptTunElevationAsync(); return; }
         if (string.Equals(s.ConnectionMode, mode, StringComparison.OrdinalIgnoreCase)) return;
-        if (mode == "TUN" && !LabEngine.IsElevated())
-        {
-            try
-            {
-                var exe = Environment.ProcessPath;
-                if (string.IsNullOrWhiteSpace(exe) || Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Запустите Artisha Connect от имени администратора.");
-                s.ConnectionMode = "TUN"; _store.Save();
-                Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true, Verb = "runas" });
-                Shutdown(); Close(); return;
-            }
-            catch (Exception ex) { Toast("TUN-режим требует прав администратора: " + ex.Message, true); return; }
-        }
         s.ConnectionMode = mode == "TUN" ? "TUN" : "PROXY"; _store.Save(); UpdateAll();
         Toast(mode == "TUN" ? "Режим подключения: TUN (VPN) через Wintun" : "Режим подключения: системный прокси Windows");
         _ = RestartIfActiveAsync();
     }
 
-    private void OnHeroClick(object? sender, PointerPressedEventArgs e)
+    private async Task PromptTunElevationAsync()
+    {
+        bool yes = await ConfirmAsync("Для TUN-режима нужны права администратора.\nПерезапустить Artisha Connect от имени администратора?\nБез TUN голос, игры и QUIC работать не будут.", "Artisha Connect · TUN-режим");
+        if (!yes) { Toast("TUN-режим требует прав администратора — оставлен системный прокси", true); return; }
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe) || Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("Запустите Artisha Connect от имени администратора.");
+            _store.Data.Settings.ConnectionMode = "TUN"; _store.Save();
+            Process.Start(new ProcessStartInfo { FileName = exe, UseShellExecute = true, Verb = "runas" });
+            Shutdown(); Close();
+        }
+        catch (Exception ex) { Toast("Не удалось запросить права администратора: " + ex.Message, true); }
+    }
+
+    private async void OnHeroClick(object? sender, PointerPressedEventArgs e)
     {
         if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed == false) return;
+        e.Handled = true;
         if (_engine.State is LabEngineState.Connected or LabEngineState.Connecting) { _engine.DisconnectAsync(); return; }
+        if (_engine.State == LabEngineState.Disconnecting) return;
         if (_store.Data.SelectedProfile == null) { Toast("Сначала добавьте подписку или выберите профиль", true); _ = ShowImportAsync(); return; }
-        if (_store.Data.Settings.ConnectionMode == "TUN" && !LabEngine.IsElevated()) { SetConnectionMode("TUN"); return; }
+        if (string.Equals(_store.Data.Settings.ConnectionMode, "TUN", StringComparison.OrdinalIgnoreCase) && !LabEngine.IsElevated()) { await PromptTunElevationAsync(); return; }
         _engine.ConnectAsync();
     }
 
