@@ -626,15 +626,13 @@ public final class RootView extends JPanel {
             g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.draw(new java.awt.geom.Arc2D.Float(cx - r, cy - r, r * 2f, r * 2f, -64 + spin, -44, java.awt.geom.Arc2D.OPEN));
         }
-        g.setColor(connected ? Theme.alpha(Theme.BG, 0.62f) : Theme.HERO_INNER);
+        g.setColor(Theme.alpha(Theme.BG, 0.62f));
         g.fill(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
-        g.setColor(Theme.alpha(Theme.ACCENT_SECONDARY, connected ? 0.5f : (connecting ? 0.4f : 0.22f))); g.setStroke(new BasicStroke(1.2f));
-        g.draw(new Ellipse2D.Float(cx - r + stroke + 2, cy - r + stroke + 2, (r - stroke - 2) * 2, (r - stroke - 2) * 2));
         if (connected || connecting) {
             Color iconColor = connected ? Theme.ACCENT_SECONDARY : Theme.alpha(Theme.TEXT_SECONDARY, 0.62f + 0.30f * (float) (0.5 + 0.5 * Math.sin(elapsed * 3.2f)));
-            Ui.icon(g, "shield", cx - 32, cy - 32, 64, iconColor, 2.4f);
+            Ui.icon(g, "shield", cx - 32, cy - 32, 64, iconColor, 4.0f);
         }
-        else Ui.icon(g, "power", cx - 32, cy - 32, 64, ph == Engine.Phase.ERROR ? Theme.DANGER : Theme.alpha(Theme.TEXT_SECONDARY, 0.68f), 2.5f);
+        else Ui.icon(g, "power", cx - 32, cy - 32, 64, ph == Engine.Phase.ERROR ? Theme.DANGER : Theme.alpha(Theme.TEXT_SECONDARY, 0.68f), 5.0f);
         final int hotR = 114;
         addHotspot(cx - hotR, cy - hotR, hotR * 2, hotR * 2, this::powerAction);
 
