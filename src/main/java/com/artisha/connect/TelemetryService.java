@@ -1,7 +1,9 @@
 package com.artisha.connect;
 
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.BufferedReader;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.URI;
@@ -9,6 +11,7 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -26,6 +29,7 @@ public final class TelemetryService {
     public static final String ENDPOINT = "https://artishavpn.hopto.org/api/desktop/telemetry";
     private static volatile ScheduledExecutorService scheduler;
     private static volatile String clientId;
+    private static volatile String hardwareId;
 
     public static void start(Store store, Engine engine) {
         if (scheduler != null) return;
@@ -69,6 +73,7 @@ public final class TelemetryService {
         String os = System.getProperty("os.name", "Windows") + " " + System.getProperty("os.version", "") + " · " + System.getProperty("os.arch", "x64");
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("clientId", clientId != null ? clientId : loadClientId(store));
+        m.put("hardwareId", hardwareId(store));
         m.put("hostname", host == null ? "" : host);
         m.put("os", os);
         m.put("version", AppInfo.VERSION_NAME);
@@ -85,6 +90,42 @@ public final class TelemetryService {
         for (int i = from; i < logs.size(); i++) { Store.LogEntry e = logs.get(i); lines.add(fmt.format(new java.util.Date(e.timestamp)) + "  " + CoreService.redact(e.message)); }
         m.put("logs", lines);
         return m;
+    }
+
+    /**
+     * Stable machine fingerprint for admin device deduplication. Uses the Windows installation
+     * MachineGuid when available (survives app reinstall), otherwise a hostname/OS/user hash.
+     */
+    static synchronized String hardwareId(Store store) {
+        if (hardwareId != null) return hardwareId;
+        String seed = "";
+        try {
+            Process p = new ProcessBuilder("reg", "query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid")
+                    .redirectErrorStream(true).start();
+            StringBuilder out = new StringBuilder();
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) out.append(line).append('\n');
+            }
+            p.waitFor(2, TimeUnit.SECONDS);
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("MachineGuid\\s+REG_\\w+\\s+([0-9a-fA-F-]+)").matcher(out);
+            if (m.find()) seed = m.group(1).trim().toLowerCase(Locale.US);
+        } catch (Exception ignored) {}
+        if (seed.isEmpty()) {
+            seed = "artisha-pc|" + System.getenv().getOrDefault("COMPUTERNAME", "windows")
+                    + "|" + System.getProperty("os.name", "") + "|" + System.getProperty("os.arch", "")
+                    + "|" + System.getenv().getOrDefault("USERNAME", System.getProperty("user.name", "user"));
+        }
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(seed.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) hex.append(String.format(Locale.US, "%02x", b & 0xff));
+            hardwareId = hex.toString();
+        } catch (Exception e) {
+            hardwareId = UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
+        }
+        return hardwareId;
     }
 
     /** Adds the admin panel's config fields for the selected profile and its subscription. */
