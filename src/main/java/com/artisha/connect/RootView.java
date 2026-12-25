@@ -2338,47 +2338,181 @@ public final class RootView extends JPanel {
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.ABOUT, 0);
         int y = 112 - sc;
+        int pad = 22;
+
+        // Hero card.
         Ui.fillRound(g, x, y, cw, 176, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, 176, 26, Theme.OUTLINE_SOFT, 1f);
         if (icon != null) Ui.drawImage(g, icon, x + 26, y + 26, 86, 86);
         Ui.text(g, "Artisha Connect", x + 132, y + 34, Theme.extrabold(27), Theme.TEXT_PRIMARY);
-        Ui.text(g, "Версия " + AppInfo.VERSION_NAME + " · Windows x64 · Beta · десктопный клиент", x + 133, y + 76, Theme.regular(11.6f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "Ваш сервер. Ваш VPN. · " + AppInfo.VERSION_NAME + " · Windows x64 · Beta", x + 133, y + 76, Theme.regular(11.6f), Theme.TEXT_SECONDARY);
         int px = x + 133 + Ui.pill(g, "Beta", x + 133, y + 116, Theme.semibold(9.4f), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.16f)) + 8;
-        px += Ui.pill(g, "GPL-3.0", px, y + 116, Theme.semibold(9.4f), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.17f)) + 8;
-        px += Ui.pill(g, "Rust JNI 0.3.0", px, y + 116, Theme.semibold(9.4f), Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH) + 8;
+        px += Ui.pill(g, "Java 17 · Swing", px, y + 116, Theme.semibold(9.4f), Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH) + 8;
+        px += Ui.pill(g, "Rust JNI 0.3.0", px, y + 116, Theme.semibold(9.4f), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.17f)) + 8;
         Ui.pill(g, "sing-box 1.14.10", px, y + 116, Theme.semibold(9.4f), Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH);
         y += 194;
-        Ui.fillRound(g, x, y, cw, 290, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 290, 26, Theme.OUTLINE_SOFT, 1f);
-        paintSectionLabel(g, "СОСТАВ И ЛИЦЕНЗИИ", x + 2, y);
-        String[][] rows = {
-            {"VPN-ядро", "sing-box 1.14.10 (libbox, Go) — GPL-3.0"},
-            {"Логика", "artisha-core-rs 0.3.0 · Rust JNI — разбор подписок, сборка конфига"},
-            {"Интерфейс", "Java Swing · собственный дизайн Artisha Connect · шрифт Manrope (OFL)"},
-            {"Данные", "Хранятся локально: " + store.dataDir},
-            {"Обновления", "OTA · " + AppInfo.REPO + " · установщик EXE"},
+
+        // artisha-core spotlight.
+        String coreIntro = "Пока Java Swing рисует интерфейс, а sing-box держит туннель, artisha-core берёт на себя самое хрупкое: разбор подписок и форматов, сборку конфигурации, DNS и маршрутизацию, проверку обновлений и защиту секретов. Один и тот же Rust-код работает на Windows и Android — быстро, строго и предсказуемо.";
+        String[][] corePoints = {
+            {"Один мозг — две платформы", "Windows и Android используют один и тот же Rust-код через JNI. Одинаковые правила, одинаковые исправления, никаких расхождений между версиями."},
+            {"Скорость Rust без сборщика мусора", "Разбор подписок, сборка sing-box-конфига и проверка метаданных выполняются нативным кодом. Меньше аллокаций и задержек — больше ресурсов интерфейсу и VPN."},
+            {"Безопасность по умолчанию", "Rust проверяет работу с памятью ещё на этапе компиляции. Строгие парсеры, SHA-256 для обновлений, редакция паролей, ключей и токенов, безопасное извлечение хоста из URL."},
+            {"Умеет больше, чем кажется", "VLESS/Reality, Hysteria2, TUIC, VMess, Trojan, Shadowsocks, AnyTLS, sing-box/Xray JSON, WireGuard и share-ссылки. DNS и DoH, правила по доменам и IP, URLTest, OTA-манифест и subscription metadata."},
+            {"Умные insights", "Медиана и jitter задержек, оценка качества линии, доля неотвеченных серверов, источник конфига (свой или сторонний) и безопасная подпись подписки без URL-пути и токенов."},
+            {"Незаметный герой — с надёжным запасом", "Ядро тихо работает в фоне и покрыто Rust-тестами. Если native-библиотека недоступна, приложение не падает: Java-резерв подхватывает задачу автоматически."}
         };
-        int ry = y + 36;
+        Font coreIntroFont = Theme.regular(11.4f);
+        Font coreBodyFont = Theme.regular(10.8f);
+        List<String> coreIntroLines = Ui.wrap(g, coreIntro, coreIntroFont, cw - 2 * pad);
+        int coreH = 78 + coreIntroLines.size() * 18 + 10 + 14;
+        for (String[] point : corePoints) {
+            coreH += 18 + Ui.wrap(g, point[1], coreBodyFont, cw - 2 * pad - 18).size() * 15 + 9;
+        }
+        Ui.fillRound(g, x, y, cw, coreH, 26, Theme.SURFACE_ELEVATED);
+        Ui.strokeRound(g, x, y, cw, coreH, 26, Theme.alpha(Theme.ACCENT, 0.38f), 1f);
+        paintSectionLabel(g, "ARTISHA-CORE · СЕРДЦЕ ПРИЛОЖЕНИЯ", x + 2, y);
+        Ui.text(g, "Собственное Rust-ядро", x + pad, y + 40, Theme.extrabold(19), Theme.TEXT_PRIMARY);
+        int coreTitleW = Ui.width(g, "Собственное Rust-ядро", Theme.extrabold(19));
+        Ui.pill(g, "RUST", x + pad + coreTitleW + 14, y + 43, Theme.semibold(9.4f), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.15f));
+        int cy = y + 79;
+        for (String line : coreIntroLines) {
+            Ui.text(g, line, x + pad, cy, coreIntroFont, Theme.TEXT_SECONDARY);
+            cy += 18;
+        }
+        cy += 10;
+        for (String[] point : corePoints) {
+            Ui.fillRound(g, x + pad, cy + 5, 6, 6, 3, Theme.ACCENT_SECONDARY);
+            Ui.text(g, point[0], x + pad + 18, cy, Theme.semibold(11.8f), Theme.TEXT_PRIMARY);
+            cy += 18;
+            for (String line : Ui.wrap(g, point[1], coreBodyFont, cw - 2 * pad - 18)) {
+                Ui.text(g, line, x + pad + 18, cy, coreBodyFont, Theme.TEXT_SECONDARY);
+                cy += 15;
+            }
+            cy += 9;
+        }
+        y += coreH + 24;
+
+        // Technology stack.
+        String[][] rows = {
+            {"Интерфейс", "Java 17 · Swing · собственный дизайн Artisha Connect · шрифт Manrope (OFL) · тёмная и светлая темы"},
+            {"VPN-ядро", "sing-box 1.14.10 (libbox, Go) · GPL-3.0 · mixed HTTP/SOCKS5 · системный прокси Windows"},
+            {"Логика", "artisha-core-rs 0.3.0 · Rust + JNI · подписки, конфиги, DNS, маршрутизация, OTA, SHA-256, редакция логов, insights"},
+            {"Платформа", "Windows x64 · Java 17 · нативный artisha_core.dll через JNI · трей и обновление через установщик EXE"},
+            {"Данные", "хранятся локально: " + store.dataDir}
+        };
+        int stackLabelW = 106;
+        int stackTextX = x + pad + stackLabelW;
+        int stackTextW = cw - 2 * pad - stackLabelW;
+        List<List<String>> stackLines = new ArrayList<>();
+        int stackH = 44 + 12;
         for (String[] row : rows) {
-            Ui.text(g, row[0], x + 18, ry, Theme.semibold(10.5f), Theme.TEXT_TERTIARY);
-            Ui.text(g, Ui.elide(g, row[1], Theme.medium(11.2f), cw - 178), x + 160, ry, Theme.medium(11.2f), Theme.TEXT_SECONDARY);
-            g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, ry + 27, x + cw - 18, ry + 27);
-            ry += 40;
+            List<String> lines = Ui.wrap(g, row[1], Theme.regular(10.8f), stackTextW);
+            stackLines.add(lines);
+            stackH += Math.max(22, lines.size() * 16) + 16;
         }
-        int noteY = ry + 4;
-        for (String l : Ui.wrap(g, "Artisha Connect — самостоятельный проект. Не является форком Hiddify или Throne; использует открытый sing-box и собственное ядро artisha-core. Полный текст лицензии и NOTICE — в папке приложения.", Theme.regular(9.7f), cw - 36)) {
-            Ui.text(g, l, x + 18, noteY, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
-            noteY += 15;
+        Ui.fillRound(g, x, y, cw, stackH, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, stackH, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "НА ЧЁМ НАПИСАНО", x + 2, y);
+        int ry = y + 40;
+        for (int i = 0; i < rows.length; i++) {
+            Ui.text(g, rows[i][0], x + pad, ry + 3, Theme.semibold(10.5f), Theme.TEXT_TERTIARY);
+            int ty = ry;
+            for (String line : stackLines.get(i)) {
+                Ui.text(g, line, stackTextX, ty, Theme.medium(10.8f), Theme.TEXT_SECONDARY);
+                ty += 16;
+            }
+            ry += Math.max(22, stackLines.get(i).size() * 16) + 16;
+            if (i < rows.length - 1) {
+                g.setColor(Theme.OUTLINE_SOFT);
+                g.drawLine(x + pad, ry - 8, x + cw - pad, ry - 8);
+            }
         }
-        y += 308;
-        Ui.fillRound(g, x, y, cw, 118, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 118, 26, Theme.OUTLINE_SOFT, 1f);
-        paintSectionLabel(g, "ВОЗМОЖНОСТИ ПК-ВЕРСИИ", x + 2, y);
+        y += stackH + 24;
+
+        // Desktop capabilities.
         String features = "Системный прокси Windows · sing-box mixed HTTP/SOCKS5 · подписки и импорт файлов/share-ссылок · Rust-парсер sing-box/Xray JSON и WireGuard .conf · авто-выбор сервера · умная/глобальная маршрутизация, обход РФ и блокировка рекламы · пинг серверов · журнал · монитор ОЗУ · трей. В этой версии нет TUN-режима и kill switch — см. «Защита».";
-        List<String> fl = Ui.wrap(g, features, Theme.regular(11f), cw - 36);
-        int fy = y + 36;
-        for (String l : fl) { Ui.text(g, l, x + 18, fy, Theme.regular(11f), Theme.TEXT_SECONDARY); fy += 18; }
-        y += 136;
+        List<String> featureLines = Ui.wrap(g, features, Theme.regular(11f), cw - 2 * pad);
+        int featureH = 44 + featureLines.size() * 18 + 14;
+        Ui.fillRound(g, x, y, cw, featureH, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, featureH, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ВОЗМОЖНОСТИ ПК-ВЕРСИИ", x + 2, y);
+        int fy = y + 40;
+        for (String line : featureLines) {
+            Ui.text(g, line, x + pad, fy, Theme.regular(11f), Theme.TEXT_SECONDARY);
+            fy += 18;
+        }
+        y += featureH + 24;
+
+        // Honest telemetry and privacy disclosure.
+        String privacyTitle = "Без рекламных SDK и сторонних трекеров";
+        String privacyBody = "Для диагностики приложение раз в 15 секунд отправляет на официальный сервер Artisha короткий heartbeat: версию приложения, Windows и модель устройства, технический идентификатор, IP (его определяет сервер), состояние VPN, выбранный профиль и протокол, источник и название/хост подписки. От URL подписки передаётся только SHA-256 — сам адрес, логины и ключи не отправляются. Приблизительное местоположение вычисляется сервером по IP.";
+        String privacyJournal = "Журнал подключений хранится локально до 3 дней и уходит разработчику только по кнопке «Отправить лог». Рекламы и передачи данных третьим лицам нет.";
+        Font privacyFont = Theme.regular(10.8f);
+        List<String> p1 = Ui.wrap(g, privacyBody, privacyFont, cw - 2 * pad);
+        List<String> p2 = Ui.wrap(g, privacyJournal, privacyFont, cw - 2 * pad);
+        int privacyH = 44 + 21 + p1.size() * 17 + 10 + p2.size() * 17 + 15;
+        Ui.fillRound(g, x, y, cw, privacyH, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, privacyH, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ПРИВАТНОСТЬ И ТЕЛЕМЕТРИЯ", x + 2, y);
+        Ui.text(g, privacyTitle, x + pad, y + 40, Theme.semibold(12.3f), Theme.TEXT_PRIMARY);
+        int py = y + 61;
+        for (String line : p1) {
+            Ui.text(g, line, x + pad, py, privacyFont, Theme.TEXT_SECONDARY);
+            py += 17;
+        }
+        py += 10;
+        for (String line : p2) {
+            Ui.text(g, line, x + pad, py, privacyFont, Theme.TEXT_SECONDARY);
+            py += 17;
+        }
+        y += privacyH + 24;
+
+        // System information and licenses.
+        String[][] sysRows = {
+            {"Приложение", AppInfo.VERSION_NAME + " (" + AppInfo.VERSION_CODE + ") · Windows x64 · Beta"},
+            {"VPN-ядро", "sing-box 1.14.10 · libbox (Go) · GPL-3.0"},
+            {"Rust-ядро", "artisha-core-rs 0.3.0 · Rust · JNI · GPL-3.0"},
+            {"Интерфейс", "Java 17 · Swing · собственный дизайн Artisha Connect · Manrope (OFL)"},
+            {"Обновления", "OTA · " + AppInfo.REPO + " · установщик EXE"}
+        };
+        String licenseNote = "Artisha Connect — самостоятельный проект, не форк Hiddify или Throne. Artisha Connect, artisha-core и sing-box распространяются под GNU GPL v3.0. Полный текст лицензии и NOTICE — в папке приложения.";
+        Font sysFont = Theme.regular(10.8f);
+        List<List<String>> sysLines = new ArrayList<>();
+        int sysH = 44 + 10;
+        for (String[] row : sysRows) {
+            List<String> lines = Ui.wrap(g, row[1], sysFont, stackTextW);
+            sysLines.add(lines);
+            sysH += Math.max(22, lines.size() * 16) + 14;
+        }
+        List<String> licenseLines = Ui.wrap(g, licenseNote, Theme.regular(10.2f), cw - 2 * pad);
+        sysH += 10 + licenseLines.size() * 15 + 10;
+        Ui.fillRound(g, x, y, cw, sysH, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, sysH, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "СИСТЕМА И ЛИЦЕНЗИИ", x + 2, y);
+        int sy = y + 40;
+        for (int i = 0; i < sysRows.length; i++) {
+            Ui.text(g, sysRows[i][0], x + pad, sy + 3, Theme.semibold(10.5f), Theme.TEXT_TERTIARY);
+            int ty = sy;
+            for (String line : sysLines.get(i)) {
+                Ui.text(g, line, stackTextX, ty, Theme.medium(10.8f), Theme.TEXT_SECONDARY);
+                ty += 16;
+            }
+            sy += Math.max(22, sysLines.get(i).size() * 16) + 14;
+            g.setColor(Theme.OUTLINE_SOFT);
+            g.drawLine(x + pad, sy - 7, x + cw - pad, sy - 7);
+        }
+        sy += 10;
+        for (String line : licenseLines) {
+            Ui.text(g, line, x + pad, sy, Theme.regular(10.2f), Theme.TEXT_TERTIARY);
+            sy += 15;
+        }
+        y += sysH + 24;
+
+        String footer = "Artisha Studio · Сделано с любовью к приватности";
+        Ui.text(g, footer, x + (cw - Ui.width(g, footer, Theme.regular(10.5f))) / 2, y, Theme.regular(10.5f), Theme.TEXT_TERTIARY);
+        y += 30;
+
         int bottom = y;
         maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.ABOUT, clamp(sc, 0, maxPageScroll));
