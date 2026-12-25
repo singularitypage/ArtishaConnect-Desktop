@@ -23,7 +23,7 @@ public final class DesktopApp {
     private DesktopApp() {}
 
     public static void launch(Store store) {
-        Theme.apply(store.data.settings.themeMode, store.data.settings.experimentalDesign);
+        Theme.apply(store.data.settings.themeMode);
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
         Theme.installDarkUiDefaults();
         Engine engine = new Engine(store);

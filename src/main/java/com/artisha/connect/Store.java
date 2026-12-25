@@ -64,7 +64,6 @@ public final class Store {
             if (Files.isRegularFile(dataFile)) {
                 String raw = Files.readString(dataFile, StandardCharsets.UTF_8);
                 data = Models.AppData.fromJson(Json.object(Json.parse(raw)));
-                if (data.settings.designRevision < 1) { data.settings.designRevision = 1; data.settings.experimentalDesign = true; save(); }
             }
         } catch (Exception e) {
             try { Files.copy(dataFile, dataDir.resolve("desktop-data.corrupt.json"), StandardCopyOption.REPLACE_EXISTING); } catch (Exception ignored) {}

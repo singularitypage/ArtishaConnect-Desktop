@@ -6,7 +6,7 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Artisha Connect visual tokens shared with the Android client, with classic/Discord and dark/light palettes. */
+/** Artisha Connect visual tokens shared with the Android client, with dark and light palettes. */
 public final class Theme {
     private Theme() {}
 
@@ -54,67 +54,20 @@ public final class Theme {
     public static Color ON_ACCENT = new Color(3, 16, 28);
 
     private static volatile boolean light = false;
-    private static volatile boolean discord = false;
 
     private static final Map<String, Font> BASE_FONTS = new HashMap<>();
     private static final Map<String, Font> SIZED_FONTS = new HashMap<>();
 
     /** Switches the active palette. Existing roots call reapplyTheme() after changing settings. */
-    public static void apply(String themeMode, boolean experimentalDiscord) {
-        boolean isLight = "LIGHT".equalsIgnoreCase(themeMode);
-        boolean isDiscord = experimentalDiscord;
-        light = isLight;
-        discord = isDiscord;
-        if (!isDiscord && !isLight) {
-            BG = new Color(6, 17, 31); BG_DEEP = new Color(4, 12, 23);
-            setClassicDark();
-        } else if (!isDiscord) {
-            setClassicLight();
-        } else if (!isLight) {
-            setDiscordDark();
-        } else {
-            setDiscordLight();
-        }
+    public static void apply(String themeMode) {
+        light = "LIGHT".equalsIgnoreCase(themeMode);
+        if (light) setDefaultLight(); else setDefaultDark();
     }
 
     public static boolean isLight() { return light; }
-    public static boolean isDiscord() { return discord; }
 
-    private static void setClassicDark() {
-        SIDEBAR = new Color(5, 15, 27); SURFACE = new Color(11, 29, 47); SURFACE_ELEVATED = new Color(13, 35, 55); SURFACE_HIGH = new Color(16, 43, 67);
-        OUTLINE = new Color(27, 58, 83); OUTLINE_SOFT = new Color(20, 48, 69); TEXT_PRIMARY = new Color(232, 244, 255);
-        TEXT_SECONDARY = new Color(154, 182, 204); TEXT_TERTIARY = new Color(111, 140, 164); ACCENT = new Color(45, 155, 255);
-        ACCENT_SECONDARY = new Color(97, 216, 255); ACCENT_SOFT = new Color(17, 54, 82); CONNECTED = new Color(77, 222, 170);
-        WARNING = new Color(255, 181, 77); DANGER = new Color(255, 107, 120); GRID = new Color(24, 64, 94, 70);
-        BACKDROP_TOP = new Color(7, 20, 35); BACKDROP_BOTTOM = new Color(4, 11, 20); GRID_LINE = new Color(24, 64, 94, 34);
-        GLOW_ONE = new Color(28, 156, 242, 44); GLOW_TWO = new Color(99, 216, 255, 24);
-        SIDEBAR_TOP = new Color(7, 20, 35); SIDEBAR_BOTTOM = new Color(3, 10, 19); SNOW = new Color(230, 245, 255);
-        TOAST_BG = new Color(9, 28, 44, 246); CHIP_BG = new Color(9, 27, 43, 235);
-        HERO_TOP = new Color(15, 44, 71); HERO_BOTTOM = new Color(7, 24, 42); HERO_BORDER = new Color(28, 75, 108);
-        HERO_TRACK = new Color(15, 38, 60); HERO_INNER = new Color(7, 23, 38); PRIMARY_END = new Color(58, 137, 255);
-        STATUS_BAR_BG = new Color(8, 25, 42, 248); WINDOW_GLYPH = new Color(184, 210, 232); WINDOW_GLYPH_CLOSE = new Color(216, 229, 241);
-        WINDOW_CLOSE_HOVER = new Color(208, 64, 82); ON_ACCENT = new Color(3, 16, 28);
-    }
-
-    private static void setClassicLight() {
-        BG = new Color(235, 243, 252); BG_DEEP = new Color(225, 236, 248);
-        SIDEBAR = new Color(232, 241, 250); SURFACE = new Color(250, 253, 255); SURFACE_ELEVATED = new Color(255, 255, 255); SURFACE_HIGH = new Color(223, 236, 249);
-        OUTLINE = new Color(178, 205, 228); OUTLINE_SOFT = new Color(207, 224, 240); TEXT_PRIMARY = new Color(16, 37, 59);
-        TEXT_SECONDARY = new Color(61, 89, 115); TEXT_TERTIARY = new Color(99, 124, 148); ACCENT = new Color(27, 126, 230);
-        ACCENT_SECONDARY = new Color(11, 126, 180); ACCENT_SOFT = new Color(211, 232, 252); CONNECTED = new Color(18, 145, 111);
-        WARNING = new Color(183, 115, 8); DANGER = new Color(208, 65, 80); GRID = new Color(45, 90, 130, 38);
-        BACKDROP_TOP = new Color(243, 249, 255); BACKDROP_BOTTOM = new Color(223, 237, 251); GRID_LINE = new Color(55, 100, 140, 20);
-        GLOW_ONE = new Color(45, 155, 255, 24); GLOW_TWO = new Color(97, 216, 255, 20);
-        SIDEBAR_TOP = new Color(238, 247, 255); SIDEBAR_BOTTOM = new Color(222, 236, 250); SNOW = new Color(110, 165, 210);
-        TOAST_BG = new Color(255, 255, 255, 250); CHIP_BG = new Color(255, 255, 255, 245);
-        HERO_TOP = new Color(250, 253, 255); HERO_BOTTOM = new Color(223, 239, 253); HERO_BORDER = new Color(185, 212, 235);
-        HERO_TRACK = new Color(221, 234, 246); HERO_INNER = new Color(250, 253, 255); PRIMARY_END = new Color(24, 110, 200);
-        STATUS_BAR_BG = new Color(255, 255, 255, 250); WINDOW_GLYPH = new Color(69, 96, 122); WINDOW_GLYPH_CLOSE = new Color(84, 102, 124);
-        WINDOW_CLOSE_HOVER = new Color(208, 65, 80); ON_ACCENT = new Color(10, 38, 62);
-    }
-
-    private static void setDiscordDark() {
-        // Discord-like flat layers: darkest sidebar, lighter chat surface, no grid, almost no outlines.
+    private static void setDefaultDark() {
+        // Flat layers: darkest sidebar, lighter content surface, no grid, almost no outlines.
         BG = new Color(11, 29, 47); BG_DEEP = new Color(4, 12, 23);
         SIDEBAR = new Color(5, 15, 27); SURFACE = new Color(17, 40, 61); SURFACE_ELEVATED = new Color(21, 47, 70); SURFACE_HIGH = new Color(27, 57, 83);
         OUTLINE = new Color(32, 64, 91, 90); OUTLINE_SOFT = new Color(78, 116, 146, 26); TEXT_PRIMARY = new Color(240, 247, 255);
@@ -130,8 +83,8 @@ public final class Theme {
         WINDOW_CLOSE_HOVER = new Color(208, 64, 82); ON_ACCENT = new Color(3, 16, 28);
     }
 
-    private static void setDiscordLight() {
-        // Discord light: clean white chat surface, soft-gray composer/sidebar, faint outlines only.
+    private static void setDefaultLight() {
+        // Light palette: clean white content surface, soft-gray sidebar, faint outlines only.
         BG = new Color(247, 249, 252); BG_DEEP = new Color(236, 241, 247);
         SIDEBAR = new Color(241, 245, 250); SURFACE = new Color(255, 255, 255); SURFACE_ELEVATED = new Color(250, 252, 255); SURFACE_HIGH = new Color(229, 238, 248);
         OUTLINE = new Color(160, 184, 207, 80); OUTLINE_SOFT = new Color(130, 155, 180, 28); TEXT_PRIMARY = new Color(20, 35, 55);
@@ -148,7 +101,7 @@ public final class Theme {
     }
 
     public static synchronized Font font(String weight, float size) {
-        String effectiveWeight = discord && "manrope_extrabold".equals(weight) ? "manrope_bold" : weight;
+        String effectiveWeight = "manrope_extrabold".equals(weight) ? "manrope_bold" : weight;
         String key = effectiveWeight + "|" + Float.floatToIntBits(size);
         Font sized = SIZED_FONTS.get(key);
         if (sized != null) return sized;

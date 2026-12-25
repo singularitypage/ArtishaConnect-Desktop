@@ -10,11 +10,11 @@ use jni::JNIEnv;
 use serde_json::{json, Map, Value};
 
 use crate::{AppSettings, ConfigBuilder, Profile, RoutingMode, SubscriptionParser};
+use crate::models::CustomRouteRule;
 
 const CORE_VERSION: &str = concat!(
     "artisha-core-rs ",
-    env!("CARGO_PKG_VERSION"),
-    " (experimental)"
+    env!("CARGO_PKG_VERSION")
 );
 
 fn java_string(env: &mut JNIEnv<'_>, text: String) -> jstring {
@@ -159,6 +159,21 @@ fn parse_profile(value: &Value) -> Option<Profile> {
 }
 
 fn parse_settings(value: &Value) -> AppSettings {
+    let custom_rules = value
+        .get("customRules")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items.iter().filter_map(|item| {
+                let object = item.as_object()?;
+                let value = string_field(object, "value")?.trim().to_string();
+                if value.is_empty() { return None; }
+                Some(CustomRouteRule {
+                    value,
+                    action: string_field(object, "action").unwrap_or_else(|| "PROXY".into()),
+                })
+            }).collect()
+        })
+        .unwrap_or_default();
     let routing_mode = match value
         .get("routingMode")
         .and_then(Value::as_str)
@@ -191,6 +206,17 @@ fn parse_settings(value: &Value) -> AppSettings {
             .get("showMemoryUsage")
             .and_then(Value::as_bool)
             .unwrap_or(false),
+        dns_provider: value
+            .get("dnsProvider")
+            .and_then(Value::as_str)
+            .unwrap_or("CLOUDFLARE")
+            .to_string(),
+        custom_dns: value
+            .get("customDns")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
+        custom_rules,
         ..AppSettings::default()
     }
 }

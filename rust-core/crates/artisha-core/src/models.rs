@@ -157,6 +157,12 @@ pub struct Subscription {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct CustomRouteRule {
+    pub value: String,
+    pub action: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct AppSettings {
     pub selected_profile_id: Option<String>,
     pub routing_mode: RoutingMode,
@@ -169,6 +175,9 @@ pub struct AppSettings {
     pub kill_switch: bool,
     pub show_memory_usage: bool,
     pub theme_mode: ThemeMode,
+    pub dns_provider: String,
+    pub custom_dns: String,
+    pub custom_rules: Vec<CustomRouteRule>,
 }
 
 impl Default for AppSettings {
@@ -185,6 +194,9 @@ impl Default for AppSettings {
             kill_switch: false,
             show_memory_usage: false,
             theme_mode: ThemeMode::Dark,
+            dns_provider: "CLOUDFLARE".into(),
+            custom_dns: String::new(),
+            custom_rules: Vec::new(),
         }
     }
 }

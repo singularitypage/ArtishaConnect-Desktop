@@ -30,7 +30,7 @@ public final class Ui {
     }
 
     public static Shape roundRect(double x, double y, double w, double h, double radius) {
-        if (Theme.isDiscord() && radius >= 16) radius *= 0.62;
+        if (radius >= 16) radius *= 0.62;
         return new RoundRectangle2D.Double(x, y, w, h, radius * 2, radius * 2);
     }
 
@@ -48,7 +48,7 @@ public final class Ui {
     }
 
     public static void strokeRound(Graphics2D g, double x, double y, double w, double h, double r, Color color, float width) {
-        if (Theme.isDiscord() && (Theme.OUTLINE_SOFT.equals(color) || Theme.OUTLINE.equals(color))) return;
+        if (Theme.OUTLINE_SOFT.equals(color) || Theme.OUTLINE.equals(color)) return;
         g.setColor(color); g.setStroke(new BasicStroke(width));
         g.draw(roundRect(x + width / 2, y + width / 2, w - width, h - width, Math.max(0, r - width / 2)));
     }
@@ -152,6 +152,12 @@ public final class Ui {
         g.drawImage(img, x, y, w, h, null);
     }
 
+    // Power glyph geometry (24x24 design grid). The open top gap spans 45°..135° around
+    // 12 o'clock and is symmetric about the vertical stick at x = 12.
+    static final double POWER_ARC_X = 4.2, POWER_ARC_Y = 4.6, POWER_ARC_SIZE = 15.6;
+    static final double POWER_ARC_START_DEG = 45.0, POWER_ARC_SWEEP_DEG = -270.0;
+    static final double POWER_STICK_X = 12.0, POWER_STICK_TOP = 2.6, POWER_STICK_BOTTOM = 11.4;
+
     /** Small line-icon set drawn at a 24x24 design grid. */
     public static void icon(Graphics2D g, String name, float x, float y, float size, Color color, float strokeWidth) {
         Graphics2D c = (Graphics2D) g.create();
@@ -172,7 +178,9 @@ public final class Ui {
             case "more":
                 c.fill(new Ellipse2D.Double(4.5, 10.4, 3.2, 3.2)); c.fill(new Ellipse2D.Double(10.4, 10.4, 3.2, 3.2)); c.fill(new Ellipse2D.Double(16.3, 10.4, 3.2, 3.2)); break;
             case "power":
-                c.draw(new Arc2D.Double(4.2, 4.6, 15.6, 15.6, 60, 300, Arc2D.OPEN)); c.draw(new Line2D.Double(12, 2.6, 12, 11.4)); break;
+                c.draw(new Arc2D.Double(POWER_ARC_X, POWER_ARC_Y, POWER_ARC_SIZE, POWER_ARC_SIZE, POWER_ARC_START_DEG, POWER_ARC_SWEEP_DEG, Arc2D.OPEN));
+                c.draw(new Line2D.Double(POWER_STICK_X, POWER_STICK_TOP, POWER_STICK_X, POWER_STICK_BOTTOM));
+                break;
             case "timer":
                 c.draw(new Ellipse2D.Double(4, 5, 16, 16)); p.moveTo(12, 8.8); p.lineTo(12, 13.2); p.lineTo(15.2, 15.2); c.draw(p); p = new Path2D.Float(); p.moveTo(9.5, 2.5); p.lineTo(14.5, 2.5); c.draw(p); break;
             case "up":

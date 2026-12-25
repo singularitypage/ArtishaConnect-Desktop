@@ -5,6 +5,7 @@ import javax.swing.JFrame;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Cursor;
@@ -59,6 +60,10 @@ public final class RootView extends JPanel {
     private static final int WINDOW_CONTROLS_SPACE = 132;
     private static final int WIN_GROUP_W = 108, WIN_GROUP_H = 30, WIN_GROUP_TOP = 8, WIN_GROUP_RIGHT = 14;
     private static final int HEADER_BOTTOM = 102;
+    private static final int FRAME_DELAY_MS = 16; // ~60 fps
+    private static final long TOAST_LIFETIME_MS = 4500L;
+    private static final long TOAST_FADE_IN_MS = 160L;
+    private static final long TOAST_FADE_OUT_MS = 320L;
     private static final String VERSION = AppInfo.VERSION_NAME;
     private static final String REPO_URL = AppInfo.RELEASES_PAGE;
 
@@ -86,6 +91,7 @@ public final class RootView extends JPanel {
     private static final long PING_AUTO_INTERVAL_MS = 15_000L;
     private volatile String toast;
     private long toastUntil;
+    private long toastShownAt;
     private boolean toastError;
     private final long startNanos = System.nanoTime();
     private BufferedImage icon;
@@ -95,7 +101,6 @@ public final class RootView extends JPanel {
     private Timer timer;
     private volatile Engine.Phase lastEnginePhase = Engine.Phase.DISCONNECTED;
     private volatile long phaseStartNanos = System.nanoTime();
-    private long lastConnectedFrame, lastSnowFrame, lastToastFrame;
     private JFrameHost host; // optional callback bridge for dialog / exit / tray
     private Updater updater;
     private Updater.Phase lastUpdatePhase = Updater.Phase.IDLE;
@@ -198,28 +203,35 @@ public final class RootView extends JPanel {
                     if (started) lastAutoPingAt = now;
                 } catch (Throwable ignored) {}
             }, 600, 1000, TimeUnit.MILLISECONDS);
-            // One adaptive clock: 60 fps while connecting/disconnecting (smooth ring animation),
-            // 25 fps for the connected pulse, ~12 fps for slow snow when idle, and zero paints when
-            // the window is hidden or the screen is static.
-            timer = new Timer(16, e -> {
-                if (!live || !isShowing()) return;
-                long now = System.currentTimeMillis();
-                Engine.Phase ph = engine.phase();
-                if (ph == Engine.Phase.CONNECTING || ph == Engine.Phase.DISCONNECTING) { repaint(); return; }
-                if (ph == Engine.Phase.CONNECTED) {
-                    if (now - lastConnectedFrame >= 40) { lastConnectedFrame = now; repaint(); }
-                    return;
-                }
-                boolean toastAlive = toast != null && now <= toastUntil;
-                if (toastAlive) {
-                    if (now - lastToastFrame >= 80) { lastToastFrame = now; repaint(); }
-                    return;
-                }
-                if (toast != null) { toast = null; repaint(); return; }
-                if (snowActive() && now - lastSnowFrame >= 80) { lastSnowFrame = now; repaint(); }
-            });
+            // One 60 fps animation clock. It paints only when something visible actually moves:
+            // the hero ring/pulse on HOME, snowfall (when enabled), or a toast fade. A static
+            // page, a hidden window and a minimized window perform zero animation paints.
+            timer = new Timer(FRAME_DELAY_MS, e -> tickAnimation());
             timer.start();
         }
+    }
+
+    /** Whether the current screen state has a running animation that needs the next 60 fps frame. */
+    boolean needsAnimationFrame(long now) {
+        if (snowActive()) return true;
+        if (toast != null && now <= toastUntil && now >= toastShownAt
+                && (now - toastShownAt < TOAST_FADE_IN_MS || toastUntil - now < TOAST_FADE_OUT_MS)) return true;
+        if (page == Page.HOME) {
+            Engine.Phase ph = engine.phase();
+            return ph == Engine.Phase.CONNECTED || ph == Engine.Phase.CONNECTING || ph == Engine.Phase.DISCONNECTING;
+        }
+        return false;
+    }
+
+    private void tickAnimation() {
+        if (!live || !isShowing()) return;
+        long now = System.currentTimeMillis();
+        boolean expiredToast = toast != null && now > toastUntil;
+        if (!expiredToast && !needsAnimationFrame(now)) return;
+        JFrame frame = windowFrame();
+        if (frame != null && (frame.getExtendedState() & Frame.ICONIFIED) != 0) return;
+        if (expiredToast) toast = null;
+        repaint();
     }
 
     private void onWheel(int x, int y, int rotation) {
@@ -239,9 +251,9 @@ public final class RootView extends JPanel {
     void wheelForTest(int x, int y, int rotation) { onWheel(x, y, rotation); }
 
     public void setHost(JFrameHost host) { this.host = host; }
-    /** Re-reads themeMode/experimentalDesign from settings and invalidates cached scenery. */
+    /** Re-reads themeMode from settings and invalidates cached scenery. */
     void reapplyTheme() {
-        Theme.apply(store.data.settings.themeMode, store.data.settings.experimentalDesign);
+        Theme.apply(store.data.settings.themeMode);
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
         Theme.installDarkUiDefaults();
         setBackground(Theme.BG);
@@ -277,7 +289,12 @@ public final class RootView extends JPanel {
     public void setMemorySnapshot(MemoryMonitor.Snapshot s) { this.memory = s; }
     public void setLatencyForDemo(String id, int ms) { latency.put(id, ms); }
     public void setProcessesForDemo(List<String> names) { synchronized (activeProcesses) { activeProcesses.clear(); activeProcesses.addAll(names); } processesRefreshedAt = System.currentTimeMillis(); }
-    public void toast(String text, boolean error) { this.toast = text; this.toastError = error; this.toastUntil = System.currentTimeMillis() + 4500; repaint(); }
+    public void toast(String text, boolean error) {
+        long now = System.currentTimeMillis();
+        this.toast = text; this.toastError = error;
+        this.toastShownAt = now; this.toastUntil = now + TOAST_LIFETIME_MS;
+        repaint();
+    }
     private static int clamp(int v, int lo, int hi) { return Math.max(lo, Math.min(hi, v)); }
 
     // ------------------------------------------------------------------ input helpers
@@ -467,13 +484,7 @@ public final class RootView extends JPanel {
         for (int i = 0; i < labels.length; i++) {
             boolean active = page == pages[i] || (pages[i] == Page.MORE && (page == Page.LOGS || page == Page.LEGAL || page == Page.ABOUT));
             boolean hover = isHover(16, y, 204, 46);
-            if (active) {
-                Ui.fillRound(g, 16, y, 204, 46, 15, Theme.ACCENT_SOFT);
-                if (!Theme.isDiscord()) {
-                    Ui.strokeRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.ACCENT, 0.42f), 1f);
-                    Ui.fillRound(g, 16, y + 12, 3, 22, 2, Theme.ACCENT_SECONDARY);
-                }
-            }
+            if (active) Ui.fillRound(g, 16, y, 204, 46, 15, Theme.ACCENT_SOFT);
             else if (hover) Ui.fillRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.SURFACE_HIGH, 0.55f));
             Ui.icon(g, icons[i], 34, y + 12, 22, active ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY, 1.7f);
             Ui.text(g, labels[i], 68, y + (i == 4 ? 13 : 11), active ? (i == 4 ? Theme.bold(12.2f) : Theme.bold(13.5f)) : (i == 4 ? Theme.semibold(12.2f) : Theme.semibold(13.5f)), active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
@@ -538,20 +549,41 @@ public final class RootView extends JPanel {
         }
     }
 
+    private float toastOpacity(String text, long now) {
+        if (text == null) return 0f;
+        long remaining = toastUntil - now;
+        if (remaining <= 0) return 0f;
+        float fadeIn = Math.min(1f, Math.max(0f, (now - toastShownAt) / (float) TOAST_FADE_IN_MS));
+        float fadeOut = Math.min(1f, remaining / (float) TOAST_FADE_OUT_MS);
+        return Math.min(fadeIn, fadeOut);
+    }
+
     private void paintToast(Graphics2D g) {
-        if (toast == null || System.currentTimeMillis() > toastUntil) return;
+        String text = toast;
+        long now = System.currentTimeMillis();
+        float opacity = toastOpacity(text, now);
+        if (text == null || opacity <= 0.004f) return;
         int w = getWidth(); int maxW = Math.min(620, w - 300);
         Font font = Theme.medium(12.5f);
-        List<String> lines = Ui.wrap(g, toast, font, maxW - 32);
+        List<String> lines = Ui.wrap(g, text, font, maxW - 32);
         if (lines.size() > 4) lines = lines.subList(0, 4);
         int lineH = 18; int boxH = 22 + lines.size() * lineH + 4; int boxW = 0;
         for (String line : lines) boxW = Math.max(boxW, Ui.width(g, line, font));
         boxW = Math.min(maxW, boxW + 32);
         int x = SIDEBAR_W + (w - SIDEBAR_W - boxW) / 2; int y = getHeight() - boxH - 24 - (isUpdateBannerActive() ? 88 : 0);
-        Ui.fillRound(g, x, y, boxW, boxH, 16, Theme.TOAST_BG);
-        Ui.strokeRound(g, x, y, boxW, boxH, 16, toastError ? Theme.alpha(Theme.DANGER, 0.6f) : Theme.alpha(Theme.ACCENT, 0.5f), 1f);
-        int ty = y + 10;
-        for (String line : lines) { Ui.textCentered(g, line, x + boxW / 2f, ty, font, toastError ? Theme.DANGER : Theme.TEXT_PRIMARY); ty += lineH; }
+        Graphics2D tg = g;
+        if (opacity < 0.999f) {
+            tg = (Graphics2D) g.create();
+            tg.setComposite(AlphaComposite.SrcOver.derive(opacity));
+        }
+        try {
+            Ui.fillRound(tg, x, y, boxW, boxH, 16, Theme.TOAST_BG);
+            Ui.strokeRound(tg, x, y, boxW, boxH, 16, toastError ? Theme.alpha(Theme.DANGER, 0.6f) : Theme.alpha(Theme.ACCENT, 0.5f), 1f);
+            int ty = y + 10;
+            for (String line : lines) { Ui.textCentered(tg, line, x + boxW / 2f, ty, font, toastError ? Theme.DANGER : Theme.TEXT_PRIMARY); ty += lineH; }
+        } finally {
+            if (tg != g) tg.dispose();
+        }
     }
 
     private void paintHeader(Graphics2D g, String title, String subtitle, boolean showStatus) {
@@ -1434,27 +1466,21 @@ public final class RootView extends JPanel {
         int y = 112 - sc;
         Models.Settings s = store.data.settings;
 
-        Ui.fillRound(g, x, y, cw, 222, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 222, 26, Theme.OUTLINE_SOFT, 1f);
+        Ui.fillRound(g, x, y, cw, 162, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 162, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ОФОРМЛЕНИЕ", x + 2, y);
-        paintToggleRow(g, x + 18, y + 34, cw - 36, "Discord-тема · основная", "Основной дизайн Artisha Connect: плоские панели без лишних рамок, мягкие скругления", s.experimentalDesign, true, () -> {
-            store.data.settings.experimentalDesign = !store.data.settings.experimentalDesign;
-            store.save(); reapplyTheme();
-            toast(store.data.settings.experimentalDesign ? "Включён экспериментальный Discord-дизайн" : "Возвращён классический дизайн Artisha", false);
-        });
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 94, x + cw - 18, y + 94);
-        paintToggleRow(g, x + 18, y + 96, cw - 36, "Светлая тема", "Гармоничная белая палитра для классического и экспериментального дизайна", "LIGHT".equalsIgnoreCase(s.themeMode), true, () -> {
+        paintToggleRow(g, x + 18, y + 36, cw - 36, "Светлая тема", "Гармоничная светлая палитра всего интерфейса Artisha Connect", "LIGHT".equalsIgnoreCase(s.themeMode), true, () -> {
             store.data.settings.themeMode = "LIGHT".equalsIgnoreCase(store.data.settings.themeMode) ? "DARK" : "LIGHT";
             store.save(); reapplyTheme();
             toast("LIGHT".equalsIgnoreCase(store.data.settings.themeMode) ? "Включена светлая тема" : "Включена тёмная тема", false);
         });
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 156, x + cw - 18, y + 156);
-        paintToggleRow(g, x + 18, y + 158, cw - 36, "Новогодняя тема", "Снегопад на всех экранах · включается в любой сезон, снежинки падают быстрее", s.newYearTheme, true, () -> {
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 96, x + cw - 18, y + 96);
+        paintToggleRow(g, x + 18, y + 98, cw - 36, "Новогодняя тема", "Снегопад на всех экранах · включается в любой сезон, снежинки падают быстрее", s.newYearTheme, true, () -> {
             store.data.settings.newYearTheme = !store.data.settings.newYearTheme;
             store.save(); repaint();
             toast(store.data.settings.newYearTheme ? "Новогодняя тема включена" : "Новогодняя тема выключена", false);
         });
-        y += 240;
+        y += 180;
 
         Ui.fillRound(g, x, y, cw, 300, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, 300, 26, Theme.OUTLINE_SOFT, 1f);
