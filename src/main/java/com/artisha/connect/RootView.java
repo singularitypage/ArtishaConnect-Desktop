@@ -82,6 +82,9 @@ public final class RootView extends JPanel {
     private final Set<String> collapsedSubscriptions = new HashSet<>();
     /** Bounds recorded by the last HOME paint so tests can verify the painted hit areas. */
     private final Rectangle homeUpdatePlaqueBounds = new Rectangle();
+    private final Rectangle headerStatusBounds = new Rectangle();
+    private final Rectangle betaBadgeBounds = new Rectangle();
+    private String lastSidebarStateTitle = "";
     private Rectangle homeServerCardBounds;
     private final Map<String, Rectangle> homeGroupHeaderBounds = new LinkedHashMap<>();
     private final Map<String, Rectangle> homeProfileRowBounds = new LinkedHashMap<>();
@@ -264,6 +267,10 @@ public final class RootView extends JPanel {
     boolean clickForTest(int x, int y) { return handleHotspotClick(x, y); }
     boolean isSubscriptionCollapsedForTest(String id) { return collapsedSubscriptions.contains(id); }
     Rectangle homeUpdatePlaqueBoundsForTest() { return homeUpdatePlaqueBounds.width > 0 ? new Rectangle(homeUpdatePlaqueBounds) : null; }
+    Rectangle headerStatusBoundsForTest() { return headerStatusBounds.width > 0 ? new Rectangle(headerStatusBounds) : null; }
+    Rectangle betaBadgeBoundsForTest() { return betaBadgeBounds.width > 0 ? new Rectangle(betaBadgeBounds) : null; }
+    String headerStatusLabelForTest() { return headerStatusLabel(); }
+    String sidebarStatusTitleForTest() { return lastSidebarStateTitle; }
     Rectangle homeGroupHeaderBoundsForTest(String id) { Rectangle r = homeGroupHeaderBounds.get(id); return r == null ? null : new Rectangle(r); }
     Rectangle homeProfileRowBoundsForTest(String id) { Rectangle r = homeProfileRowBounds.get(id); return r == null ? null : new Rectangle(r); }
     Rectangle homeAutoRowBoundsForTest() { return homeAutoRowBounds.width > 0 ? new Rectangle(homeAutoRowBounds) : null; }
@@ -443,6 +450,7 @@ public final class RootView extends JPanel {
         if (getWidth() <= 0 || getHeight() <= 0) return;
         hotspots.clear();
         maxPageScroll = 0; homeServerMax = 0;
+        headerStatusBounds.setBounds(0, 0, 0, 0); betaBadgeBounds.setBounds(0, 0, 0, 0);
         Graphics2D g = (Graphics2D) graphics.create();
         Ui.antialias(g);
         paintBackdrop(g);
@@ -509,8 +517,10 @@ public final class RootView extends JPanel {
         float titleW = aw + Ui.width(g, " Connect", Theme.extrabold(18));
         float topBetaW = Ui.width(g, "Beta", Theme.bold(10)) + 22;
         // Right-align the pill under the cyan «Connect» word, flush with the title's right edge.
-        Ui.pill(g, "Beta", 78 + titleW - topBetaW, 57, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
-        Ui.text(g, "DESKTOP  ·  WINDOWS", 78, 69, Theme.semibold(8.5f), Theme.TEXT_TERTIARY);
+        float topBetaX = 78 + titleW - topBetaW;
+        Ui.pill(g, "Beta", topBetaX, 62, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
+        betaBadgeBounds.setBounds(Math.round(topBetaX), 48, Math.round(topBetaW), 28);
+        Ui.text(g, "DESKTOP  ·  WINDOWS", 78, 75, Theme.semibold(8.5f), Theme.TEXT_TERTIARY);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 94, SIDEBAR_W - 22, 94);
         Ui.text(g, "НАВИГАЦИЯ", 26, 111, Theme.semibold(9), Theme.TEXT_TERTIARY);
 
@@ -535,14 +545,16 @@ public final class RootView extends JPanel {
         Engine.Phase ph = engine.phase();
         String stTitle, stSub; Color stColor;
         Models.Profile selected = engine.connectedProfileId().isEmpty() ? store.data.selectedProfile() : store.data.findProfile(engine.connectedProfileId());
-        if (ph == Engine.Phase.CONNECTED) { stTitle = "Подключено"; stSub = selected == null ? "Системный прокси" : selected.name; stColor = Theme.CONNECTED; }
-        else if (ph == Engine.Phase.CONNECTING) { stTitle = "Подключение…"; stSub = selected == null ? "" : selected.name; stColor = Theme.WARNING; }
+        String protocolName = selected == null || selected.protocolLabel().isEmpty() ? "" : " · " + selected.protocolLabel();
+        if (ph == Engine.Phase.CONNECTED) { stTitle = "Подключено" + protocolName; stSub = selected == null ? "Системный прокси" : selected.name; stColor = Theme.CONNECTED; }
+        else if (ph == Engine.Phase.CONNECTING) { stTitle = "Подключение…" + protocolName; stSub = selected == null ? "" : selected.name; stColor = Theme.WARNING; }
         else if (ph == Engine.Phase.ERROR) { stTitle = "Ошибка"; stSub = engine.error() == null ? "Проверьте журнал" : engine.error(); stColor = Theme.DANGER; }
-        else { stTitle = "Отключено"; stSub = selected == null ? "Профиль не выбран" : selected.name; stColor = Theme.TEXT_TERTIARY; }
+        else { stTitle = "Отключено" + protocolName; stSub = selected == null ? "Профиль не выбран" : selected.name; stColor = Theme.TEXT_TERTIARY; }
         Ui.fillRound(g, 16, 460, 204, 88, 18, Theme.SURFACE);
         Ui.strokeRound(g, 16, 460, 204, 88, 18, Theme.OUTLINE_SOFT, 1f);
         g.setColor(stColor); g.fill(new Ellipse2D.Float(30, 478, 8, 8));
-        Ui.text(g, stTitle, 46, 469, Theme.bold(13), Theme.TEXT_PRIMARY);
+        lastSidebarStateTitle = stTitle;
+        Ui.text(g, Ui.elide(g, stTitle, Theme.bold(13), 174), 46, 469, Theme.bold(13), Theme.TEXT_PRIMARY);
         Ui.text(g, Ui.elide(g, stSub, Theme.regular(10.5f), 170), 30, 496, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
         Ui.text(g, ph == Engine.Phase.CONNECTED ? (engine.activeMode().equals("TUN") ? "TUN (VPN) · WINTUN" : "SYSTEM PROXY · 127.0.0.1:2080") : "РЕЖИМ: " + ("TUN".equals(store.data.settings.connectionMode) ? "TUN (WINTUN)" : "СИСТЕМНЫЙ ПРОКСИ"), 30, 520, Theme.semibold(8.2f), Theme.TEXT_TERTIARY);
         addHotspot(16, 460, 204, 88, () -> setPage(ph == Engine.Phase.ERROR ? Page.LOGS : Page.HOME));
@@ -623,6 +635,12 @@ public final class RootView extends JPanel {
         }
     }
 
+    /** ONLINE pill is right-aligned to the content edge and placed below the window controls. */
+    private static final int STATUS_PILL_TOP = WIN_GROUP_TOP + WIN_GROUP_H + 8;
+    private int statusPillX(Graphics2D g) {
+        return getWidth() - RIGHT_MARGIN - (Ui.width(g, headerStatusLabel(), Theme.semibold(10.5f)) + 40);
+    }
+
     private void paintHeader(Graphics2D g, String title, String subtitle, boolean showStatus) {
         int w = getWidth();
         Ui.text(g, title, MAIN_X, 30, Theme.extrabold(29), Theme.TEXT_PRIMARY);
@@ -632,17 +650,23 @@ public final class RootView extends JPanel {
             Color color = headerStatusColor();
             Font f = Theme.semibold(10.5f);
             int tw = Ui.width(g, label, f);
-            int pillW = tw + 40; int px = w - WIN_GROUP_RIGHT - WIN_GROUP_W - 10 - pillW; int py = 35;
+            int pillW = tw + 40; int px = statusPillX(g); int py = STATUS_PILL_TOP;
             Ui.fillRound(g, px, py, pillW, 30, 15, Theme.CHIP_BG);
             Ui.strokeRound(g, px, py, pillW, 30, 15, Theme.alpha(color, 0.30f), 1f);
             g.setColor(color); g.fill(new Ellipse2D.Float(px + 13, py + 11, 7, 7));
             Ui.text(g, label, px + 27, py + 6, f, color);
+            headerStatusBounds.setBounds(px, py, pillW, 30);
             addHotspot(px, py, pillW, 30, () -> { if (engine.phase() == Engine.Phase.ERROR) setPage(Page.LOGS); });
         }
     }
     private String headerStatusLabel() {
         switch (engine.phase()) {
-            case CONNECTED: { Integer best = bestLatency(); return "ONLINE" + (best == null ? "" : " · " + best + " МС"); }
+            case CONNECTED: {
+                Models.Profile active = engine.connectedProfileId().isEmpty() ? store.data.selectedProfile() : store.data.findProfile(engine.connectedProfileId());
+                String proto = active == null || active.protocolLabel().isEmpty() ? "" : " · " + active.protocolLabel();
+                Integer best = bestLatency();
+                return "ONLINE" + proto + (best == null ? "" : " · " + best + " МС");
+            }
             case CONNECTING: return "ПОДКЛЮЧЕНИЕ…";
             case DISCONNECTING: return "ОТКЛЮЧЕНИЕ…";
             case ERROR: return "ОШИБКА";
@@ -696,7 +720,7 @@ public final class RootView extends JPanel {
         Updater.Manifest m = updater.manifest();
         int w = getWidth();
         int pillW = Ui.width(g, headerStatusLabel(), Theme.semibold(10.5f)) + 40;
-        int pillX = w - WIN_GROUP_RIGHT - WIN_GROUP_W - 10 - pillW;
+        int pillX = statusPillX(g);
         float headerTextW = Math.max(Ui.width(g, "Главная", Theme.extrabold(29)),
                 Ui.width(g, "Личный прокси для вашего сервера", Theme.regular(12.3f)));
         int maxW = pillX - 16 - (int) Math.ceil(MAIN_X + headerTextW + 14);
@@ -1755,42 +1779,15 @@ public final class RootView extends JPanel {
         });
         y += 180;
 
-        Ui.fillRound(g, x, y, cw, 300, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 300, 26, Theme.OUTLINE_SOFT, 1f);
+        Ui.fillRound(g, x, y, cw, 154, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 154, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ДИАГНОСТИКА", x + 2, y);
-        paintToggleRow(g, x + 18, y + 34, cw - 36, "Показывать ОЗУ на главной", "Реальное потребление процесса из Windows (как в Диспетчере задач) · обновление каждые 2 секунды", s.showMemoryUsage, true, () -> { store.data.settings.showMemoryUsage = !s.showMemoryUsage; store.save(); repaint(); });
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 98, x + cw - 18, y + 98);
-        paintLinkRow(g, x + 18, y + 102, cw - 36, 52, "history", "Журнал подключений", "События sing-box, системного прокси и приложения", store.logs.size() > 0 ? String.valueOf(store.logs.size()) : null, () -> setPage(Page.LOGS));
-        paintLinkRow(g, x + 18, y + 156, cw - 36, 52, "doc", "Скопировать диагностику", "Версия, движок, профили, состояние соединения", null, this::copyDiagnostics);
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 210, x + cw - 18, y + 210);
-        paintToggleRow(g, x + 18, y + 212, cw - 36, "Пинг без VPN", "Показывать задержку серверов сразу при запуске, даже если VPN ещё выключен · обновление каждые 15 секунд", s.pingWithoutVpn, true, () -> {
-            store.data.settings.pingWithoutVpn = !store.data.settings.pingWithoutVpn; store.save();
-            if (store.data.settings.pingWithoutVpn) { lastAutoPingAt = 0L; startPing(true); }
-            else { latency.clear(); packetProbeTotal = 0; packetProbeFailed = 0; }
-            repaint(); toast(store.data.settings.pingWithoutVpn ? "Пинг без VPN включён" : "Пинг без VPN выключен", false);
-        });
+        paintLinkRow(g, x + 18, y + 34, cw - 36, 52, "history", "Журнал подключений", "События sing-box, системного прокси и приложения", store.logs.size() > 0 ? String.valueOf(store.logs.size()) : null, () -> setPage(Page.LOGS));
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 90, x + cw - 18, y + 90);
+        paintLinkRow(g, x + 18, y + 92, cw - 36, 52, "doc", "Скопировать диагностику", "Версия, движок, профили, состояние соединения", null, this::copyDiagnostics);
+        y += 170;
 
-        int zy = y + 318;
-        Ui.fillRound(g, x, zy, cw, 132, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, zy, cw, 132, 26, Theme.OUTLINE_SOFT, 1f);
-        paintSectionLabel(g, "СОВМЕСТИМОСТЬ · ZAPRET", x + 2, zy);
-        paintToggleRow(g, x + 18, zy + 34, cw - 36, "Пауза Zapret на время VPN", "Останавливает winws / GoodbyeDPI, временно сбрасывает прокси и DNS-кеш; выключение возвращает Zapret и отключает VPN", s.pauseZapret, true, () -> {
-            if (!store.data.settings.pauseZapret) {
-                if (store.data.selectedProfile() == null) { toast("Сначала выберите сервер для подключения", true); return; }
-                store.data.settings.pauseZapret = true; store.save(); repaint();
-                toast("Приостанавливаю Zapret и подключаю VPN…", false);
-                if (engine.isActive()) engine.reconnectAsync(); else engine.connectAsync();
-            } else {
-                store.data.settings.pauseZapret = false; store.save(); repaint();
-                if (engine.phase() != Engine.Phase.DISCONNECTED) engine.disconnectAsync(); else engine.zapretGuard().restore();
-                toast("Возвращаю Zapret и отключаю VPN…", false);
-            }
-        });
-        String zState = engine.zapretGuard().isPaused()
-            ? "Zapret сейчас на паузе — процессы и сетевые настройки сохранены до отключения"
-            : "Остановит Zapret перед подключением; после выключения вернёт процессы и настройки сети";
-        Ui.text(g, zState, x + 18, zy + 102, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
-        int cy = zy + 150;
+        int cy = y;
         Ui.fillRound(g, x, cy, cw, 144, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, cy, cw, 144, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ДОКУМЕНТЫ", x + 2, cy);
@@ -1800,14 +1797,8 @@ public final class RootView extends JPanel {
 
         int uy = cy + 162;
         int bottom = paintUpdateCard(g, x, uy, cw);
-        Ui.text(g, "Artisha Connect для Windows · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 23.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "Artisha Connect для Windows · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 25.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
         bottom += 24;
-        int exY = bottom + 18;
-        Ui.fillRound(g, x, exY, cw, 108, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, exY, cw, 108, 26, Theme.OUTLINE_SOFT, 1f);
-        paintSectionLabel(g, "ЭКСПЕРИМЕНТАЛЬНЫЕ ФУНКЦИИ", x + 2, exY);
-        paintToggleRow(g, x + 18, exY + 36, cw - 36, "Avalonia-версия (экспериментальная)", "Новый движок Avalonia 11 / .NET 8 · включение загрузит сборку экспериментального канала", Experimental.isAvaloniaEnabled(), true, this::toggleExperimentalAvalonia);
-        bottom = exY + 108 + 16;
         maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.MORE, clamp(sc, 0, maxPageScroll));
     }
@@ -1869,19 +1860,52 @@ public final class RootView extends JPanel {
         int sc = scrolls.getOrDefault(Page.EXPERIMENTS, 0);
         int y = 112 - sc;
         Models.Settings s = store.data.settings;
-        Ui.fillRound(g, x, y, cw, 162, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 162, 26, Theme.OUTLINE_SOFT, 1f);
+
+        // Experimental switches live here: packet loss, memory, ping, Zapret, Avalonia and palette.
+        Ui.fillRound(g, x, y, cw, 448, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 448, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ЭКСПЕРИМЕНТАЛЬНЫЕ ВОЗМОЖНОСТИ", x + 2, y);
-        paintToggleRow(g, x + 18, y + 36, cw - 36, "Пакеты разрыва", "Показывать на главной долю разорванных проверочных пакетов (packet loss)", s.showPacketLoss, true, () -> {
+        int ry = y + 36;
+        paintToggleRow(g, x + 18, ry, cw - 36, "Пакеты разрыва", "Показывать на главной долю разорванных проверочных пакетов (packet loss)", s.showPacketLoss, true, () -> {
             store.data.settings.showPacketLoss = !store.data.settings.showPacketLoss; store.save(); repaint();
             toast(store.data.settings.showPacketLoss ? "Отображение пакетов разрыва включено" : "Отображение пакетов разрыва выключено", false);
         });
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 96, x + cw - 18, y + 96);
-        paintToggleRow(g, x + 18, y + 98, cw - 36, "Цветовая палитра", "Разрешить менять акцент и задний фон всего приложения", s.paletteEnabled, true, () -> {
+        ry += 62;
+        paintToggleRow(g, x + 18, ry, cw - 36, "Показывать ОЗУ на главном экране", "Реальное потребление процесса из Windows (как в Диспетчере задач) · обновление каждые 2 секунды", s.showMemoryUsage, true, () -> { store.data.settings.showMemoryUsage = !s.showMemoryUsage; store.save(); repaint(); });
+        ry += 62;
+        paintToggleRow(g, x + 18, ry, cw - 36, "Пинг без VPN", "Показывать задержку серверов сразу при запуске, даже если VPN ещё выключен · обновление каждые 15 секунд", s.pingWithoutVpn, true, () -> {
+            store.data.settings.pingWithoutVpn = !store.data.settings.pingWithoutVpn; store.save();
+            if (store.data.settings.pingWithoutVpn) { lastAutoPingAt = 0L; startPing(true); }
+            else { latency.clear(); packetProbeTotal = 0; packetProbeFailed = 0; }
+            repaint(); toast(store.data.settings.pingWithoutVpn ? "Пинг без VPN включён" : "Пинг без VPN выключен", false);
+        });
+        ry += 62;
+        paintToggleRow(g, x + 18, ry, cw - 36, "Пауза Zapret на время использования Artisha Connect", "Останавливает winws / GoodbyeDPI, временно сбрасывает прокси и DNS-кеш; выключение возвращает Zapret и отключает VPN", s.pauseZapret, true, () -> {
+            if (!store.data.settings.pauseZapret) {
+                if (store.data.selectedProfile() == null) { toast("Сначала выберите сервер для подключения", true); return; }
+                store.data.settings.pauseZapret = true; store.save(); repaint();
+                toast("Приостанавливаю Zapret и подключаю VPN…", false);
+                if (engine.isActive()) engine.reconnectAsync(); else engine.connectAsync();
+            } else {
+                store.data.settings.pauseZapret = false; store.save(); repaint();
+                if (engine.phase() != Engine.Phase.DISCONNECTED) engine.disconnectAsync(); else engine.zapretGuard().restore();
+                toast("Возвращаю Zapret и отключаю VPN…", false);
+            }
+        });
+        ry += 58;
+        String zState = engine.zapretGuard().isPaused()
+            ? "Zapret сейчас на паузе — процессы и сетевые настройки сохранены до отключения"
+            : "Остановит Zapret перед подключением; после выключения вернёт процессы и настройки сети";
+        Ui.text(g, zState, x + 20, ry + 12, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        ry += 30;
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, ry - 4, x + cw - 18, ry - 4);
+        paintToggleRow(g, x + 18, ry, cw - 36, "Avalonia-версия", "Данная версия находится в пре-бета режиме. Тестировать на свой страх и риск", Experimental.isAvaloniaEnabled(), true, this::toggleExperimentalAvalonia);
+        ry += 62;
+        paintToggleRow(g, x + 18, ry, cw - 36, "Цветовая палитра", "Разрешить менять акцент и задний фон всего приложения", s.paletteEnabled, true, () -> {
             store.data.settings.paletteEnabled = !store.data.settings.paletteEnabled; store.save(); reapplyTheme();
             toast(store.data.settings.paletteEnabled ? "Цветовая палитра включена" : "Возвращена основная палитра Artisha", false);
         });
-        y += 178;
+        y += 448 + 16;
 
         if (s.paletteEnabled) {
             int pcw = cw;

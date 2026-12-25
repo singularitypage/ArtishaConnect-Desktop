@@ -173,22 +173,34 @@ public final class Theme {
         Color ac = parseHexColor(accentHex, ACCENT);
         Color bg = parseHexColor(backgroundHex, BG);
         float lum = (0.2126f * bg.getRed() + 0.7152f * bg.getGreen() + 0.0722f * bg.getBlue()) / 255f;
+        float accentLum = (0.2126f * ac.getRed() + 0.7152f * ac.getGreen() + 0.0722f * ac.getBlue()) / 255f;
         boolean lightBg = lum > 0.56f;
         Color toward = lightBg ? Color.WHITE : Color.BLACK;
         ACCENT = ac;
         ACCENT_SECONDARY = lighten(ac, lightBg ? 0.12f : 0.35f);
         ACCENT_SOFT = mix(bg, ac, lightBg ? 0.20f : 0.28f);
-        BG = bg; BACKDROP_TOP = bg; BACKDROP_BOTTOM = mix(bg, toward, 0.24f);
-        BG_DEEP = mix(bg, toward, 0.22f); SIDEBAR = mix(bg, toward, 0.14f); SIDEBAR_TOP = SIDEBAR; SIDEBAR_BOTTOM = mix(bg, toward, 0.30f);
-        SURFACE = mix(bg, toward, lightBg ? 0.22f : 0.055f); SURFACE_ELEVATED = mix(bg, toward, lightBg ? 0.30f : 0.085f); SURFACE_HIGH = mix(bg, toward, lightBg ? 0.42f : 0.14f);
-        OUTLINE = mix(bg, ac, lightBg ? 0.32f : 0.34f); OUTLINE_SOFT = mix(bg, ac, lightBg ? 0.20f : 0.19f);
+        // Keep Discord geometry while recolouring: flat backdrop and sidebar, no grid/glows,
+        // equal top/bottom hero colours, no hero border. Surface layers brighten over a dark
+        // background (and dim over a light one) like the default Discord tokens.
+        BG = bg; BACKDROP_TOP = bg; BACKDROP_BOTTOM = bg;
+        if (lightBg) {
+            BG_DEEP = mix(bg, Color.BLACK, 0.055f);
+            SIDEBAR = mix(bg, Color.BLACK, 0.028f); SIDEBAR_TOP = SIDEBAR; SIDEBAR_BOTTOM = SIDEBAR;
+            SURFACE = mix(bg, Color.WHITE, 0.72f); SURFACE_ELEVATED = mix(bg, Color.WHITE, 0.42f); SURFACE_HIGH = mix(bg, Color.BLACK, 0.085f);
+        } else {
+            BG_DEEP = mix(bg, Color.BLACK, 0.24f);
+            SIDEBAR = mix(bg, Color.BLACK, 0.14f); SIDEBAR_TOP = SIDEBAR; SIDEBAR_BOTTOM = SIDEBAR;
+            SURFACE = mix(bg, Color.WHITE, 0.06f); SURFACE_ELEVATED = mix(bg, Color.WHITE, 0.095f); SURFACE_HIGH = mix(bg, Color.WHITE, 0.15f);
+        }
+        OUTLINE = alpha(mix(SURFACE, ac, 0.18f), lightBg ? 0.32f : 0.35f);
+        OUTLINE_SOFT = alpha(mix(SURFACE, ac, 0.12f), 0.12f);
         TEXT_PRIMARY = lightBg ? new Color(16, 37, 59) : new Color(240, 247, 255);
         TEXT_SECONDARY = mix(TEXT_PRIMARY, bg, 0.36f); TEXT_TERTIARY = mix(TEXT_PRIMARY, bg, 0.54f);
-        HERO_TOP = SURFACE_ELEVATED; HERO_BOTTOM = SURFACE; HERO_BORDER = OUTLINE; HERO_TRACK = mix(bg, ac, 0.22f); HERO_INNER = mix(bg, toward, 0.20f);
-        GRID = alpha(ac, 0.16f); GRID_LINE = alpha(ac, 0.07f); GLOW_ONE = alpha(ac, 0.16f); GLOW_TWO = alpha(ac, 0.10f);
+        HERO_TOP = SURFACE; HERO_BOTTOM = SURFACE; HERO_BORDER = alpha(ac, 0f);
+        HERO_TRACK = mix(SURFACE, ac, 0.10f); HERO_INNER = mix(bg, toward, 0.20f);
+        GRID = alpha(ac, 0f); GRID_LINE = alpha(ac, 0f); GLOW_ONE = alpha(ac, 0f); GLOW_TWO = alpha(ac, 0f);
         CHIP_BG = alpha(SURFACE, 0.96f); TOAST_BG = alpha(SURFACE, 0.97f); WINDOW_GLYPH = TEXT_SECONDARY; WINDOW_GLYPH_CLOSE = TEXT_PRIMARY;
-        ON_ACCENT = lum > 0.55f ? new Color(3, 16, 28) : new Color(240, 248, 255);
-        PRIMARY_END = lighten(ac, 0.20f); STATUS_BAR_BG = alpha(SURFACE, 0.98f);
+        ON_ACCENT = accentLum > 0.55f ? new Color(3, 16, 28) : new Color(240, 248, 255);
+        PRIMARY_END = mix(ac, Color.BLACK, 0.14f); STATUS_BAR_BG = alpha(SURFACE, 0.98f);
     }
-
 }

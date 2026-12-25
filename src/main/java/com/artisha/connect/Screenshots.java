@@ -41,6 +41,8 @@ public final class Screenshots {
         view.setPage(RootView.Page.LOCATIONS); render(view, outDir.resolve("03-locations.png"));
         view.setPage(RootView.Page.PROTECTION); render(view, outDir.resolve("04-protection.png"));
         view.setPage(RootView.Page.MORE); render(view, outDir.resolve("05-more.png"));
+        view.setPage(RootView.Page.EXPERIMENTS); render(view, outDir.resolve("28-experiments-dark.png"));
+        view.setPage(RootView.Page.MORE);
         store.data.settings.processRules.put("roblox.exe", "direct");
         store.data.settings.processRules.put("chrome.exe", "proxy");
         view.setProcessesForDemo(java.util.Arrays.asList("chrome.exe", "discord.exe", "explorer.exe", "roblox.exe", "steam.exe", "telegram.exe"));
@@ -59,7 +61,7 @@ public final class Screenshots {
         render(view, outDir.resolve("09-home-disconnected.png"));
         Updater updater = new Updater(store);
         Updater.Manifest update = new Updater.Manifest();
-        update.versionName = "1.0.24-beta"; update.versionCode = 25; update.sizeBytes = 78_193_664L;
+        update.versionName = "1.0.25-beta"; update.versionCode = 26; update.sizeBytes = 78_363_136L;
         update.notes = "Плашка обновления теперь всегда видна на главной — с версией, описанием изменений и прогрессом загрузки.\n"
                 + "Серверы сгруппированы по подпискам: группы можно свернуть, а выбранный сервер остаётся отмеченным.\n"
                 + "Установщик проверяется по SHA-256 и запускается только по вашей команде.";
@@ -90,12 +92,22 @@ public final class Screenshots {
         store.data.settings.themeMode = "DARK"; view.reapplyTheme();
         view.setPage(RootView.Page.HOME); render(view, outDir.resolve("13-default-dark-home.png"));
         view.setPage(RootView.Page.MORE); render(view, outDir.resolve("14-default-dark-more.png"));
+        view.setPage(RootView.Page.EXPERIMENTS); render(view, outDir.resolve("29-experiments-default-dark.png"));
         view.setPage(RootView.Page.PROTECTION); render(view, outDir.resolve("18-default-dark-protection.png"));
         store.data.settings.themeMode = "LIGHT"; view.reapplyTheme();
         view.setPage(RootView.Page.HOME); render(view, outDir.resolve("15-default-light-home.png"));
         view.setPage(RootView.Page.MORE); render(view, outDir.resolve("16-default-light-more.png"));
+        view.setPage(RootView.Page.EXPERIMENTS); render(view, outDir.resolve("30-experiments-default-light.png"));
         view.setPage(RootView.Page.PROTECTION); render(view, outDir.resolve("19-default-light-protection.png"));
         store.data.settings.themeMode = "DARK"; view.reapplyTheme();
+        store.data.settings.paletteEnabled = true;
+        store.data.settings.accentColor = "#FF6FB5";
+        store.data.settings.backgroundColor = "#0D1B2A";
+        view.reapplyTheme();
+        view.setPage(RootView.Page.HOME); render(view, outDir.resolve("31-custom-palette-home.png"));
+        view.setPage(RootView.Page.EXPERIMENTS); render(view, outDir.resolve("32-custom-palette-experiments.png"));
+        store.data.settings.paletteEnabled = false; store.data.settings.accentColor = "#2D9BFF"; store.data.settings.backgroundColor = "#0B1D2F";
+        view.reapplyTheme();
         view.setPage(RootView.Page.HOME);
         System.out.println("SCREENSHOTS_OK " + outDir.toAbsolutePath());
     }
@@ -140,13 +152,13 @@ public final class Screenshots {
         for (int i = 0; i < 80; i++) store.addLog(1, "Scroll regression test log line " + i);
         Engine engine = new Engine(store);
         RootView view = new RootView(store, engine, false);
-        // A deliberately short viewport makes every page (Locations, Protection, Processes, More,
-        // Logs, Legal, About) scrollable so the regression check covers all scroll formulas.
+        // A deliberately short viewport makes every page (Locations, Protection, Processes,
+        // Experiments, More, Logs, Legal, About) scrollable so the regression check covers all scroll formulas.
         view.setSize(1240, 560);
         view.setMemorySnapshot(new MemoryMonitor.Snapshot(184L * 1024 * 1024, 16L * 1024 * 1024 * 1024, 9_800L * 1024 * 1024, 6_200L * 1024 * 1024));
         view.setProcessesForDemo(java.util.Arrays.asList("chrome.exe", "discord.exe", "explorer.exe", "roblox.exe", "steam.exe", "telegram.exe"));
         int checked = 0;
-        RootView.Page[] pages = {RootView.Page.LOCATIONS, RootView.Page.PROTECTION, RootView.Page.PROCESSES, RootView.Page.MORE, RootView.Page.LOGS, RootView.Page.LEGAL, RootView.Page.ABOUT};
+        RootView.Page[] pages = {RootView.Page.LOCATIONS, RootView.Page.PROTECTION, RootView.Page.PROCESSES, RootView.Page.EXPERIMENTS, RootView.Page.MORE, RootView.Page.LOGS, RootView.Page.LEGAL, RootView.Page.ABOUT};
         for (RootView.Page page : pages) {
             view.setPage(page);
             BufferedImage image = new BufferedImage(1240, 560, BufferedImage.TYPE_INT_RGB);

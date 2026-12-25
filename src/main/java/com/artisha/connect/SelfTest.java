@@ -149,6 +149,10 @@ public final class SelfTest {
             Theme.applyCustomPalette("#FF6FB5", "#0D1B2A");
             check(Theme.ACCENT.equals(new Color(0xFF, 0x6F, 0xB5)) && Theme.BG.equals(new Color(0x0D, 0x1B, 0x2A)),
                 "Custom accent/background palette still overrides the default theme");
+            check(Theme.BACKDROP_TOP.equals(Theme.BACKDROP_BOTTOM) && Theme.SIDEBAR_TOP.equals(Theme.SIDEBAR_BOTTOM)
+                    && Theme.HERO_TOP.equals(Theme.HERO_BOTTOM) && Theme.HERO_BORDER.getAlpha() == 0
+                    && Theme.GRID_LINE.getAlpha() == 0 && Theme.GLOW_ONE.getAlpha() == 0 && Theme.GLOW_TWO.getAlpha() == 0,
+                "Custom palette only recolours: flat Discord backdrop/sidebar/hero and no grid, glows or hero border");
             Theme.apply("DARK");
 
             // Desktop telemetry: non-secret config metadata for the admin panel.
@@ -349,7 +353,7 @@ public final class SelfTest {
             plaqueView.setSize(1240, 860);
             Updater plaqueUpdater = new Updater(plaqueStore);
             Updater.Manifest plaqueManifest = new Updater.Manifest();
-            plaqueManifest.versionName = "1.0.24-beta"; plaqueManifest.versionCode = 25; plaqueManifest.sizeBytes = 78_193_664L;
+            plaqueManifest.versionName = "1.0.25-beta"; plaqueManifest.versionCode = 26; plaqueManifest.sizeBytes = 78_363_136L;
             plaqueManifest.notes = "Плашка обновления на главной и сворачиваемые группы серверов.";
             plaqueView.setUpdater(plaqueUpdater);
             paintView(plaqueView);
@@ -379,14 +383,14 @@ public final class SelfTest {
                 "Clicking the HOME update plaque is handled and stays on HOME");
             plaqueView.setSize(1100, 740); paintView(plaqueView);
             Rectangle smallPlaque = plaqueView.homeUpdatePlaqueBoundsForTest();
-            check(smallPlaque != null && smallPlaque.x >= 264 && smallPlaque.x + smallPlaque.width <= 1100 - 132
+            check(smallPlaque != null && smallPlaque.x >= 264 && smallPlaque.x + smallPlaque.width <= 1100 - 28
                     && smallPlaque.y + smallPlaque.height < 112,
-                "HOME update plaque fits between the header text and status pill at the 1100 px minimum width");
+                "HOME update plaque fits between the header text and the right-aligned status pill at the 1100 px minimum width");
 
             // Update dialog content: notes wrap/truncate, primary CTA per phase, disabled progress, close.
             Updater dialogUpdater = new Updater(plaqueStore);
             Updater.Manifest dialogManifest = new Updater.Manifest();
-            dialogManifest.versionName = "1.0.24-beta"; dialogManifest.versionCode = 25; dialogManifest.sizeBytes = 78_193_664L;
+            dialogManifest.versionName = "1.0.25-beta"; dialogManifest.versionCode = 26; dialogManifest.sizeBytes = 78_363_136L;
             StringBuilder longNotes = new StringBuilder();
             for (int i = 1; i <= 30; i++) longNotes.append("Изменение номер ").append(i).append(": подробное описание обновления, которое должно переноситься по строкам.\n");
             dialogManifest.notes = longNotes.toString();
@@ -478,8 +482,40 @@ public final class SelfTest {
                     && Files.isRegularFile(shots.resolve("27-update-dialog-error.png")),
                 "HOME update plaque and OTA dialog previews render in every offered state");
             check(Files.isRegularFile(shots.resolve("13-default-dark-home.png")) && Files.size(shots.resolve("13-default-dark-home.png")) > 20_000
-                && Files.isRegularFile(shots.resolve("15-default-light-home.png")) && Files.isRegularFile(shots.resolve("16-default-light-more.png")),
-                "Default dark/light palette previews render");
+                && Files.isRegularFile(shots.resolve("15-default-light-home.png")) && Files.isRegularFile(shots.resolve("16-default-light-more.png"))
+                && Files.isRegularFile(shots.resolve("29-experiments-default-dark.png"))
+                && Files.isRegularFile(shots.resolve("30-experiments-default-light.png"))
+                && Files.isRegularFile(shots.resolve("31-custom-palette-home.png"))
+                && Files.isRegularFile(shots.resolve("32-custom-palette-experiments.png")),
+                "Default dark/light and custom palette previews plus Experiments render");
+            Store layoutStore = new Store(tmp.resolve("home-layout"));
+            layoutStore.data = Screenshots.demoData();
+            layoutStore.data.settings.newYearTheme = false;
+            Engine layoutEngine = new Engine(layoutStore);
+            RootView layoutView = new RootView(layoutStore, layoutEngine, false);
+            layoutView.setSize(1240, 860);
+            long layoutNow = System.currentTimeMillis();
+            layoutEngine.setDemoState(Engine.Phase.CONNECTED, "demo-vless", layoutNow, 0, 0, 0, 0);
+            paintView(layoutView);
+            Rectangle headerStatus = layoutView.headerStatusBoundsForTest();
+            check(headerStatus != null && headerStatus.x + headerStatus.width == 1240 - 28 && headerStatus.y >= 38
+                    && layoutView.headerStatusLabelForTest().contains("VLESS")
+                    && "Подключено · VLESS".equals(layoutView.sidebarStatusTitleForTest()),
+                "ONLINE pill is right-aligned to the 28px content margin below window controls and names the active protocol");
+            Rectangle betaBounds = layoutView.betaBadgeBoundsForTest();
+            check(betaBounds != null && betaBounds.getCenterY() >= 61,
+                "Sidebar Beta badge is lowered below the Artisha Connect wordmark");
+            layoutEngine.setDemoState(Engine.Phase.CONNECTED, "demo-hy2", layoutNow, 0, 0, 0, 0);
+            paintView(layoutView);
+            check(layoutView.headerStatusLabelForTest().contains("Hysteria2")
+                    && "Подключено · Hysteria2".equals(layoutView.sidebarStatusTitleForTest()),
+                "Status protocol name follows the actual connected profile (VLESS → Hysteria2)");
+            layoutView.setSize(1100, 740);
+            paintView(layoutView);
+            Rectangle narrowHeaderStatus = layoutView.headerStatusBoundsForTest();
+            check(narrowHeaderStatus != null && narrowHeaderStatus.x + narrowHeaderStatus.width == 1100 - 28
+                    && narrowHeaderStatus.x >= 264,
+                "Right-aligned ONLINE pill stays within the minimum-width layout");
             int scrollPages = Screenshots.scrollSelfCheck(shots);
             check(scrollPages >= 4, "Scroll is monotonic and maximum stays constant on " + scrollPages + " pages");
             System.out.println("SELF_TEST_OK passed=" + passed);
