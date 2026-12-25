@@ -11,6 +11,7 @@
 
 pub mod config;
 pub mod formatters;
+pub mod insights;
 pub mod models;
 pub mod subscription;
 pub mod updates;

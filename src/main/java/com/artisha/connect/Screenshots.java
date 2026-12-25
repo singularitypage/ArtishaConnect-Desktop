@@ -1,6 +1,7 @@
 package com.artisha.connect;
 
 import javax.imageio.ImageIO;
+import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
@@ -58,14 +59,31 @@ public final class Screenshots {
         render(view, outDir.resolve("09-home-disconnected.png"));
         Updater updater = new Updater(store);
         Updater.Manifest update = new Updater.Manifest();
-        update.versionName = "1.0.15-beta"; update.versionCode = 16; update.sizeBytes = 78_193_664L;
-        update.notes = "Статус-бар загрузки обновлений и автоматическая установка с перезапуском.";
+        update.versionName = "1.0.24-beta"; update.versionCode = 25; update.sizeBytes = 78_193_664L;
+        update.notes = "Плашка обновления теперь всегда видна на главной — с версией, описанием изменений и прогрессом загрузки.\n"
+                + "Серверы сгруппированы по подпискам: группы можно свернуть, а выбранный сервер остаётся отмеченным.\n"
+                + "Установщик проверяется по SHA-256 и запускается только по вашей команде.";
         view.setUpdater(updater);
         view.setPage(RootView.Page.MORE);
         updater.setDemoStateForScreenshots(Updater.Phase.DOWNLOADING, update, 31_400_000L, update.sizeBytes, 4_200_000L);
         render(view, outDir.resolve("11-update-downloading.png"));
         updater.setDemoStateForScreenshots(Updater.Phase.READY_TO_INSTALL, update, update.sizeBytes, update.sizeBytes, 0);
         render(view, outDir.resolve("12-update-ready.png"));
+        // HOME keeps the OTA offer visible even when the user never opens «Ещё».
+        view.setPage(RootView.Page.HOME);
+        updater.setDemoStateForScreenshots(Updater.Phase.AVAILABLE, update, 0, update.sizeBytes, 0);
+        render(view, outDir.resolve("20-home-update-available.png"));
+        renderUpdateDialog(updater, outDir.resolve("24-update-dialog-available.png"));
+        updater.setDemoStateForScreenshots(Updater.Phase.DOWNLOADING, update, 31_400_000L, update.sizeBytes, 4_200_000L);
+        render(view, outDir.resolve("21-home-update-downloading.png"));
+        renderUpdateDialog(updater, outDir.resolve("25-update-dialog-downloading.png"));
+        updater.setDemoStateForScreenshots(Updater.Phase.READY_TO_INSTALL, update, update.sizeBytes, update.sizeBytes, 0);
+        render(view, outDir.resolve("22-home-update-ready.png"));
+        renderUpdateDialog(updater, outDir.resolve("26-update-dialog-ready.png"));
+        updater.setDemoStateForScreenshots(Updater.Phase.ERROR, update, 12_000_000L, update.sizeBytes, 0);
+        updater.setDemoErrorForScreenshots("Соединение с сервером обновлений прервано. Проверьте интернет и попробуйте ещё раз.");
+        render(view, outDir.resolve("23-home-update-error.png"));
+        renderUpdateDialog(updater, outDir.resolve("27-update-dialog-error.png"));
         updater.setDemoStateForScreenshots(Updater.Phase.IDLE, null, 0, 0, 0);
         // Theme previews: the single default palette in dark and light modes.
         engine.setDemoState(Engine.Phase.CONNECTED, selectedId, System.currentTimeMillis() - 22_998_000L, 5_100_000L, 1_013_000L, 6_849_000_000L, 1_024_000_000L);
@@ -86,6 +104,21 @@ public final class Screenshots {
         BufferedImage image = new BufferedImage(1240, 860, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         try { view.paint(g); } finally { g.dispose(); }
+        ImageIO.write(image, "png", file.toFile());
+    }
+
+    /** Renders the custom-painted OTA dialog content on the app background for visual QA. */
+    private static void renderUpdateDialog(Updater updater, Path file) throws Exception {
+        UpdateDialog.Panel panel = new UpdateDialog.Panel(updater, () -> {}, () -> {}, true);
+        Dimension size = panel.getPreferredSize();
+        panel.setSize(size);
+        BufferedImage image = new BufferedImage(size.width, size.height, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try {
+            Ui.antialias(g);
+            g.setColor(Theme.BG); g.fillRect(0, 0, size.width, size.height);
+            panel.paint(g);
+        } finally { g.dispose(); }
         ImageIO.write(image, "png", file.toFile());
     }
 

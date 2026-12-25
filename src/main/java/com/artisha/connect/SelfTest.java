@@ -2,14 +2,17 @@ package com.artisha.connect;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Base64;
+import java.util.Set;
 
 /** Dependency-free smoke test suite for the desktop core and bundled resources. */
 public final class SelfTest {
@@ -225,6 +228,214 @@ public final class SelfTest {
             check(mem.totalBytes > 0 && mem.appUsedBytes > 0 && mem.freeBytes >= 0, "MemoryMonitor returns real RAM values");
             check(Files.isRegularFile(CoreService.resource("bin").resolve("ArtishaMemProbe.exe")), "Task Manager memory probe helper is bundled");
 
+            // HOME subscription groups: row model, collapse rules and titles for local/untitled subs.
+            Models.AppData groupedData = new Models.AppData();
+            Models.Profile ga1 = makeProfile("ga-1", "vless", "alpha.example"); ga1.name = "Alpha один";
+            Models.Profile ga2 = makeProfile("ga-2", "trojan", "alpha.example"); ga2.name = "Alpha два";
+            Models.Profile gl1 = makeProfile("gl-1", "hysteria2", "local.example"); gl1.name = "Локальный один";
+            Models.Profile gl2 = makeProfile("gl-2", "vless", "local.example"); gl2.name = "Локальный два";
+            Models.Profile gu1 = makeProfile("gu-1", "vmess", "untitled.example"); gu1.name = "Без имени";
+            Models.Subscription groupA = makeSubscription("group-a", "Provider Alpha", "https://alpha.example/sub/token", false, ga1, ga2);
+            Models.Subscription groupLocal = makeSubscription("group-local", "", null, true, gl1, gl2);
+            Models.Subscription groupUntitled = makeSubscription("group-untitled", "   ", "https://untitled.example/sub/token", false, gu1);
+            groupedData.subscriptions.add(groupA); groupedData.subscriptions.add(groupLocal); groupedData.subscriptions.add(groupUntitled);
+            Set<String> collapsedGroups = new HashSet<>();
+            List<RootView.HomeRow> expandedRows = RootView.buildHomeRows(groupedData, collapsedGroups);
+            check(expandedRows.size() == 9 && expandedRows.get(0).kind == RootView.HomeRow.Kind.AUTO,
+                "HOME rows start with Auto and place every profile under its subscription group");
+            check(expandedRows.get(1).kind == RootView.HomeRow.Kind.GROUP && expandedRows.get(1).subscription == groupA
+                    && "group-a".equals(expandedRows.get(1).key)
+                    && expandedRows.get(2).kind == RootView.HomeRow.Kind.SERVER && expandedRows.get(2).profile == ga1
+                    && expandedRows.get(4).kind == RootView.HomeRow.Kind.GROUP && expandedRows.get(4).subscription == groupLocal
+                    && expandedRows.get(5).profile == gl1,
+                "HOME rows follow subscription order and profile order while all groups are expanded by default");
+            check("Локальный импорт".equals(RootView.subscriptionGroupTitle(groupLocal))
+                    && "Подписка без названия".equals(RootView.subscriptionGroupTitle(groupUntitled))
+                    && "Provider Alpha".equals(RootView.subscriptionGroupTitle(groupA)),
+                "Untitled local and remote subscriptions get sensible group titles");
+            collapsedGroups.add("group-a");
+            List<RootView.HomeRow> rowsAfterCollapseA = RootView.buildHomeRows(groupedData, collapsedGroups);
+            check(rowsAfterCollapseA.size() == 7 && rowsAfterCollapseA.get(1).kind == RootView.HomeRow.Kind.GROUP
+                    && rowsAfterCollapseA.get(1).subscription == groupA
+                    && rowsAfterCollapseA.get(2).kind == RootView.HomeRow.Kind.GROUP
+                    && rowsAfterCollapseA.get(2).subscription == groupLocal
+                    && rowsAfterCollapseA.stream().noneMatch(row -> row.kind == RootView.HomeRow.Kind.SERVER && "group-a".equals(row.key)),
+                "Collapsing a group hides only its profile rows; its header, Auto and other groups remain");
+            check("1 сервер".equals(RootView.serversCountLabel(1)) && "3 сервера".equals(RootView.serversCountLabel(3))
+                    && "5 серверов".equals(RootView.serversCountLabel(5)), "Group counters use correct Russian plural forms");
+
+            // End-to-end HOME group hit-testing, collapse state, and pixel scroll math with two groups.
+            Models.AppData groupViewData = new Models.AppData();
+            groupViewData.settings = new Models.Settings();
+            groupViewData.settings.selectedProfileId = "ga-1";
+            groupViewData.settings.newYearTheme = false;
+            groupViewData.subscriptions.add(groupA); groupViewData.subscriptions.add(groupLocal);
+            Store groupStore = new Store(tmp.resolve("home-group-view"));
+            groupStore.data = groupViewData;
+            Engine groupEngine = new Engine(groupStore);
+            RootView groupView = new RootView(groupStore, groupEngine, false);
+            groupView.setSize(1240, 860);
+            paintView(groupView);
+            int expandedMax = groupView.homeServerMaxForTest();
+            Rectangle autoRow = groupView.homeAutoRowBoundsForTest();
+            Rectangle groupAHeader = groupView.homeGroupHeaderBoundsForTest("group-a");
+            check(expandedMax > 0 && autoRow != null && autoRow.y + autoRow.height <= 824,
+                "Expanded subscription groups render a scrollable HOME list with the Auto row visible");
+            check(groupAHeader != null && groupAHeader.height == 34 && groupView.hasHotspotForTest(groupAHeader),
+                "HOME paints a collapsible group header whose hitbox matches the painted row");
+            check("ga-1".equals(groupStore.data.settings.selectedProfileId) && !groupStore.data.settings.autoSelectServer
+                    && groupView.clickForTest(groupAHeader.x + groupAHeader.width / 2, groupAHeader.y + groupAHeader.height / 2),
+                "Clicking a subscription group header is routed to the toggle hotspot");
+            paintView(groupView);
+            check(groupView.isSubscriptionCollapsedForTest("group-a")
+                    && "ga-1".equals(groupStore.data.settings.selectedProfileId) && !groupStore.data.settings.autoSelectServer,
+                "Clicking a group header collapses it without selecting a server");
+            check(groupView.homeProfileRowBoundsForTest("ga-1") == null && groupView.homeProfileRowBoundsForTest("ga-2") == null
+                    && groupView.homeProfileRowBoundsForTest("gl-1") != null && groupView.homeServerMaxForTest() == 0,
+                "Collapsed profiles are excluded from HOME rows, hitboxes and scroll range");
+            Rectangle groupAHeaderClosed = groupView.homeGroupHeaderBoundsForTest("group-a");
+            check(groupAHeaderClosed != null && groupView.homeAutoRowBoundsForTest() != null
+                    && groupView.clickForTest(groupAHeaderClosed.x + 20, groupAHeaderClosed.y + groupAHeaderClosed.height / 2),
+                "The collapsed group header and Auto row stay available for further clicks");
+            paintView(groupView);
+            check(!groupView.isSubscriptionCollapsedForTest("group-a") && groupView.homeServerMaxForTest() == expandedMax
+                    && groupView.homeProfileRowBoundsForTest("ga-1") != null,
+                "Reopening a group restores its profiles and the exact scroll range");
+            groupView.wheelForTest(700, 650, 1); paintView(groupView);
+            check(groupView.homeServerScrollForTest() == 54 && groupView.homeServerScrollForTest() <= groupView.homeServerMaxForTest(),
+                "HOME server list scrolls in pixels within its content height");
+            for (int i = 0; i < 12; i++) groupView.wheelForTest(700, 650, 1);
+            paintView(groupView);
+            check(groupView.homeServerScrollForTest() == expandedMax, "HOME wheel scrolling clamps at the exact maximum offset");
+            for (int i = 0; i < 12; i++) groupView.wheelForTest(700, 650, -1);
+            paintView(groupView);
+            check(groupView.homeServerScrollForTest() == 0, "HOME wheel scrolling clamps at the top");
+            groupView.wheelForTest(700, 650, 1); paintView(groupView);
+            Rectangle headerWhileScrolled = groupView.homeGroupHeaderBoundsForTest("group-a");
+            check(groupView.homeServerScrollForTest() == 54 && headerWhileScrolled != null
+                    && groupView.clickForTest(headerWhileScrolled.x + 30, headerWhileScrolled.y + headerWhileScrolled.height / 2),
+                "Subscription group headers remain clickable in their clipped position after scrolling");
+            paintView(groupView);
+            check(groupView.homeServerScrollForTest() == 0 && groupView.homeServerMaxForTest() == 0,
+                "Collapsing a group clamps the scroll offset when content becomes shorter");
+            Rectangle localHeader = groupView.homeGroupHeaderBoundsForTest("group-local");
+            check(localHeader != null && groupView.clickForTest(localHeader.x + 30, localHeader.y + localHeader.height / 2),
+                "A collapsed first group leaves the second group header clickable");
+            paintView(groupView);
+            check(groupView.isSubscriptionCollapsedForTest("group-local") && !groupView.isSubscriptionCollapsedForTest("group-untitled")
+                    && groupView.homeProfileRowBoundsForTest("gl-1") == null && groupView.homeProfileRowBoundsForTest("gu-1") == null,
+                "Local subscription groups collapse independently by id and hide all of their profiles");
+            Rectangle localHeaderClosed = groupView.homeGroupHeaderBoundsForTest("group-local");
+            groupView.clickForTest(localHeaderClosed.x + 30, localHeaderClosed.y + localHeaderClosed.height / 2); paintView(groupView);
+            Rectangle groupAHeaderAgain = groupView.homeGroupHeaderBoundsForTest("group-a");
+            check(!groupView.isSubscriptionCollapsedForTest("group-local") && groupView.homeProfileRowBoundsForTest("gl-1") != null,
+                "Reopening a local group restores its profiles");
+            groupView.clickForTest(groupAHeaderAgain.x + 30, groupAHeaderAgain.y + groupAHeaderAgain.height / 2); paintView(groupView);
+            Rectangle ga2Row = groupView.homeProfileRowBoundsForTest("ga-2");
+            check(!groupView.isSubscriptionCollapsedForTest("group-a") && ga2Row != null
+                    && groupView.clickForTest(ga2Row.x + ga2Row.width / 2, ga2Row.y + ga2Row.height / 2),
+                "Expanded profile rows are clickable again after reopening the group");
+            paintView(groupView);
+            check("ga-2".equals(groupStore.data.settings.selectedProfileId) && !groupStore.data.settings.autoSelectServer,
+                "Clicking a profile row still selects that server after group toggling");
+
+            // HOME update plaque: all offered phases with a manifest, exact hotspot, no hero overlap.
+            Store plaqueStore = new Store(tmp.resolve("home-update-plaque"));
+            Models.AppData plaqueData = Screenshots.demoData();
+            plaqueData.settings.newYearTheme = false;
+            plaqueStore.data = plaqueData;
+            Engine plaqueEngine = new Engine(plaqueStore);
+            RootView plaqueView = new RootView(plaqueStore, plaqueEngine, false);
+            plaqueView.setSize(1240, 860);
+            Updater plaqueUpdater = new Updater(plaqueStore);
+            Updater.Manifest plaqueManifest = new Updater.Manifest();
+            plaqueManifest.versionName = "1.0.24-beta"; plaqueManifest.versionCode = 25; plaqueManifest.sizeBytes = 78_193_664L;
+            plaqueManifest.notes = "Плашка обновления на главной и сворачиваемые группы серверов.";
+            plaqueView.setUpdater(plaqueUpdater);
+            paintView(plaqueView);
+            check(plaqueView.homeUpdatePlaqueBoundsForTest() == null, "HOME shows no update plaque when no update is offered");
+            for (Updater.Phase phase : new Updater.Phase[]{Updater.Phase.AVAILABLE, Updater.Phase.DOWNLOADING, Updater.Phase.READY_TO_INSTALL, Updater.Phase.ERROR}) {
+                long done = phase == Updater.Phase.AVAILABLE ? 0 : phase == Updater.Phase.DOWNLOADING ? 31_400_000L : plaqueManifest.sizeBytes;
+                plaqueUpdater.setDemoStateForScreenshots(phase, plaqueManifest, done, plaqueManifest.sizeBytes, 4_200_000L);
+                if (phase == Updater.Phase.ERROR) plaqueUpdater.setDemoErrorForScreenshots("Сервер обновлений недоступен");
+                paintView(plaqueView);
+                Rectangle plaqueRect = plaqueView.homeUpdatePlaqueBoundsForTest();
+                check(plaqueRect != null && plaqueRect.width > 180 && plaqueRect.height > 0
+                        && plaqueRect.x >= 264 && plaqueRect.y + plaqueRect.height < 112,
+                    "HOME update plaque is painted for " + phase + " with a manifest, above hero/Engine/server cards");
+                check(plaqueRect != null && plaqueView.hasHotspotForTest(plaqueRect),
+                    "HOME update plaque hotspot exactly matches its painted bounds for " + phase);
+            }
+            plaqueUpdater.setDemoStateForScreenshots(Updater.Phase.ERROR, null, 0, 0, 0); paintView(plaqueView);
+            check(plaqueView.homeUpdatePlaqueBoundsForTest() == null, "ERROR without a manifest shows no update plaque");
+            plaqueUpdater.setDemoStateForScreenshots(Updater.Phase.CHECKING, plaqueManifest, 0, plaqueManifest.sizeBytes, 0); paintView(plaqueView);
+            check(plaqueView.homeUpdatePlaqueBoundsForTest() == null, "CHECKING hides the HOME update plaque");
+            plaqueUpdater.setDemoStateForScreenshots(Updater.Phase.UP_TO_DATE, plaqueManifest, 0, plaqueManifest.sizeBytes, 0); paintView(plaqueView);
+            check(plaqueView.homeUpdatePlaqueBoundsForTest() == null, "UP_TO_DATE hides the HOME update plaque");
+            plaqueUpdater.setDemoStateForScreenshots(Updater.Phase.AVAILABLE, plaqueManifest, 0, plaqueManifest.sizeBytes, 0); paintView(plaqueView);
+            Rectangle offeredPlaque = plaqueView.homeUpdatePlaqueBoundsForTest();
+            check(offeredPlaque != null && plaqueView.clickForTest(offeredPlaque.x + 8, offeredPlaque.y + 10)
+                    && plaqueView.page() == RootView.Page.HOME,
+                "Clicking the HOME update plaque is handled and stays on HOME");
+            plaqueView.setSize(1100, 740); paintView(plaqueView);
+            Rectangle smallPlaque = plaqueView.homeUpdatePlaqueBoundsForTest();
+            check(smallPlaque != null && smallPlaque.x >= 264 && smallPlaque.x + smallPlaque.width <= 1100 - 132
+                    && smallPlaque.y + smallPlaque.height < 112,
+                "HOME update plaque fits between the header text and status pill at the 1100 px minimum width");
+
+            // Update dialog content: notes wrap/truncate, primary CTA per phase, disabled progress, close.
+            Updater dialogUpdater = new Updater(plaqueStore);
+            Updater.Manifest dialogManifest = new Updater.Manifest();
+            dialogManifest.versionName = "1.0.24-beta"; dialogManifest.versionCode = 25; dialogManifest.sizeBytes = 78_193_664L;
+            StringBuilder longNotes = new StringBuilder();
+            for (int i = 1; i <= 30; i++) longNotes.append("Изменение номер ").append(i).append(": подробное описание обновления, которое должно переноситься по строкам.\n");
+            dialogManifest.notes = longNotes.toString();
+            dialogUpdater.setDemoStateForScreenshots(Updater.Phase.AVAILABLE, dialogManifest, 0, dialogManifest.sizeBytes, 0);
+            int[] primaryCalls = {0};
+            UpdateDialog.Panel updatePanel = new UpdateDialog.Panel(dialogUpdater, () -> primaryCalls[0]++, () -> {}, true);
+            updatePanel.setSize(updatePanel.getPreferredSize());
+            check(updatePanel.notesTruncatedForTest() && updatePanel.notesLinesForTest().size() <= UpdateDialog.Panel.MAX_NOTE_LINES
+                    && updatePanel.notesLinesForTest().size() >= 5
+                    && updatePanel.notesLinesForTest().get(updatePanel.notesLinesForTest().size() - 1).endsWith("…"),
+                "Update dialog wraps manifest notes and truncates overly long notes with an ellipsis");
+            dialogUpdater.setDemoStateForScreenshots(Updater.Phase.AVAILABLE, dialogManifest, 0, dialogManifest.sizeBytes, 0);
+            updatePanel.stateChanged(); paintPanel(updatePanel);
+            Rectangle primary = updatePanel.primaryButtonBoundsForTest();
+            check(updatePanel.primaryEnabledForTest() && "Скачать и установить".equals(updatePanel.primaryLabelForTest()) && primary.width > 180,
+                "Update dialog offers the primary «Скачать и установить» action for an available build");
+            check(updatePanel.clickForTest(primary.x + primary.width / 2, primary.y + primary.height / 2) && primaryCalls[0] == 1,
+                "Update dialog primary click triggers the updater action in AVAILABLE");
+            dialogUpdater.setDemoStateForScreenshots(Updater.Phase.DOWNLOADING, dialogManifest, 31_400_000L, dialogManifest.sizeBytes, 4_200_000L);
+            updatePanel.stateChanged(); paintPanel(updatePanel);
+            Rectangle progressButton = updatePanel.primaryButtonBoundsForTest();
+            check(!updatePanel.primaryEnabledForTest() && updatePanel.primaryLabelForTest().startsWith("Загрузка…")
+                    && updatePanel.primaryLabelForTest().endsWith("%"),
+                "Update dialog shows download progress and disables the primary action while DOWNLOADING");
+            int callsBeforeDownloadingClick = primaryCalls[0];
+            updatePanel.clickForTest(progressButton.x + 12, progressButton.y + 12);
+            check(primaryCalls[0] == callsBeforeDownloadingClick, "Disabled progress button does not start a second download");
+            dialogUpdater.setDemoStateForScreenshots(Updater.Phase.READY_TO_INSTALL, dialogManifest, dialogManifest.sizeBytes, dialogManifest.sizeBytes, 0);
+            updatePanel.stateChanged(); paintPanel(updatePanel);
+            Rectangle readyButton = updatePanel.primaryButtonBoundsForTest();
+            check(updatePanel.primaryEnabledForTest() && "Скачать и установить".equals(updatePanel.primaryLabelForTest())
+                    && updatePanel.clickForTest(readyButton.x + readyButton.width / 2, readyButton.y + readyButton.height / 2)
+                    && primaryCalls[0] == callsBeforeDownloadingClick + 1,
+                "READY update dialog re-enables the primary action for install/restart");
+            dialogUpdater.setDemoStateForScreenshots(Updater.Phase.ERROR, dialogManifest, 12_000_000L, dialogManifest.sizeBytes, 0);
+            dialogUpdater.setDemoErrorForScreenshots("Сервер обновлений ответил HTTP 503");
+            updatePanel.stateChanged(); paintPanel(updatePanel);
+            Rectangle retryButton = updatePanel.primaryButtonBoundsForTest();
+            check(updatePanel.primaryEnabledForTest() && updatePanel.titleForTest().contains("Не удалось")
+                    && updatePanel.clickForTest(retryButton.x + retryButton.width / 2, retryButton.y + retryButton.height / 2)
+                    && primaryCalls[0] == callsBeforeDownloadingClick + 2,
+                "ERROR with manifest keeps the primary action available for retry");
+            boolean[] closed = {false};
+            UpdateDialog.Panel closePanel = new UpdateDialog.Panel(dialogUpdater, () -> {}, () -> closed[0] = true, true);
+            closePanel.setSize(closePanel.getPreferredSize()); paintPanel(closePanel);
+            Rectangle secondary = closePanel.secondaryButtonBoundsForTest();
+            check(closePanel.clickForTest(secondary.x + 8, secondary.y + 8) && closed[0],
+                "The secondary «Позже» button closes the update dialog without starting an action");
+
             // Glyph geometry + animation scheduling policy.
             check(powerGlyphSymmetricWithTopGap(), "Power glyph is mirror-symmetric about its centered stick with an open top gap");
             Store animStore = new Store(tmp.resolve("anim-policy"));
@@ -257,6 +468,15 @@ public final class SelfTest {
             check(Files.isRegularFile(shots.resolve("01-home-connected.png")) && Files.size(shots.resolve("01-home-connected.png")) > 20_000, "All desktop pages render offscreen");
             check(Files.isRegularFile(shots.resolve("11-update-downloading.png")) && Files.size(shots.resolve("11-update-downloading.png")) > 20_000
                 && Files.isRegularFile(shots.resolve("12-update-ready.png")), "Update download/ready status bar renders");
+            check(Files.isRegularFile(shots.resolve("20-home-update-available.png")) && Files.size(shots.resolve("20-home-update-available.png")) > 20_000
+                    && Files.isRegularFile(shots.resolve("21-home-update-downloading.png"))
+                    && Files.isRegularFile(shots.resolve("22-home-update-ready.png"))
+                    && Files.isRegularFile(shots.resolve("23-home-update-error.png"))
+                    && Files.isRegularFile(shots.resolve("24-update-dialog-available.png"))
+                    && Files.isRegularFile(shots.resolve("25-update-dialog-downloading.png"))
+                    && Files.isRegularFile(shots.resolve("26-update-dialog-ready.png"))
+                    && Files.isRegularFile(shots.resolve("27-update-dialog-error.png")),
+                "HOME update plaque and OTA dialog previews render in every offered state");
             check(Files.isRegularFile(shots.resolve("13-default-dark-home.png")) && Files.size(shots.resolve("13-default-dark-home.png")) > 20_000
                 && Files.isRegularFile(shots.resolve("15-default-light-home.png")) && Files.isRegularFile(shots.resolve("16-default-light-more.png")),
                 "Default dark/light palette previews render");
@@ -269,6 +489,18 @@ public final class SelfTest {
             t.printStackTrace(System.out);
             return 1;
         }
+    }
+
+    private static void paintView(RootView view) {
+        BufferedImage image = new BufferedImage(Math.max(1, view.getWidth()), Math.max(1, view.getHeight()), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try { view.paint(g); } finally { g.dispose(); }
+    }
+
+    private static void paintPanel(UpdateDialog.Panel panel) {
+        BufferedImage image = new BufferedImage(Math.max(1, panel.getWidth()), Math.max(1, panel.getHeight()), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        try { panel.paint(g); } finally { g.dispose(); }
     }
 
     private static Models.Profile makeProfile(String id, String type, String server) {

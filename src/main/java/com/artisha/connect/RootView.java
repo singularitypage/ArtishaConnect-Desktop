@@ -40,11 +40,13 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -76,6 +78,14 @@ public final class RootView extends JPanel {
     private int homeServerScroll = 0;
     private int maxPageScroll = 0;
     private int homeServerMax = 0;
+    /** Subscription group ids whose profile rows are collapsed on HOME. Default: all expanded. */
+    private final Set<String> collapsedSubscriptions = new HashSet<>();
+    /** Bounds recorded by the last HOME paint so tests can verify the painted hit areas. */
+    private final Rectangle homeUpdatePlaqueBounds = new Rectangle();
+    private Rectangle homeServerCardBounds;
+    private final Map<String, Rectangle> homeGroupHeaderBounds = new LinkedHashMap<>();
+    private final Map<String, Rectangle> homeProfileRowBounds = new LinkedHashMap<>();
+    private Rectangle homeAutoRowBounds = new Rectangle();
     private final List<Hotspot> hotspots = new ArrayList<>();
     private Point hoverPoint = new Point(-1, -1);
     private boolean windowDragActive = false;
@@ -143,11 +153,7 @@ public final class RootView extends JPanel {
             @Override public void mousePressed(MouseEvent e) {
                 if (e.getButton() != MouseEvent.BUTTON1) return;
                 if (beginWindowResize(e)) return;
-                for (int i = hotspots.size() - 1; i >= 0; i--) {
-                    Hotspot h = hotspots.get(i);
-                    if (h.bounds.contains(e.getPoint())) { try { h.action.run(); } catch (Exception ex) { toast("Ошибка: " + ex.getMessage(), true); } repaint(); return; }
-                }
-                beginWindowDrag(e);
+                if (!handleHotspotClick(e.getX(), e.getY())) beginWindowDrag(e);
             }
             @Override public void mouseDragged(MouseEvent e) {
                 if (windowResizeActive) { resizeWindowTo(e); return; }
@@ -237,8 +243,12 @@ public final class RootView extends JPanel {
     private void onWheel(int x, int y, int rotation) {
         if (rotation == 0) return;
         int delta = rotation * 48;
-        if (page == Page.HOME && x > MAIN_X && y > 510) {
-            homeServerScroll = clamp(homeServerScroll + (rotation > 0 ? 1 : -1), 0, homeServerMax);
+        boolean overHomeServers = page == Page.HOME && (homeServerCardBounds != null
+                ? homeServerCardBounds.contains(x, y) : (x > MAIN_X && y > 510));
+        if (overHomeServers) {
+            // HOME list scrolling is tracked in pixels because subscription headers are shorter
+            // than server rows, and collapsing groups changes the total content height.
+            homeServerScroll = clamp(homeServerScroll + (rotation > 0 ? 54 : -54), 0, homeServerMax);
         } else {
             int current = scrolls.getOrDefault(page, 0);
             scrolls.put(page, clamp(current + delta, 0, maxPageScroll));
@@ -248,7 +258,19 @@ public final class RootView extends JPanel {
 
     int scrollForTest(Page p) { return scrolls.getOrDefault(p, 0); }
     int maxScrollForTest() { return maxPageScroll; }
+    int homeServerMaxForTest() { return homeServerMax; }
+    int homeServerScrollForTest() { return homeServerScroll; }
     void wheelForTest(int x, int y, int rotation) { onWheel(x, y, rotation); }
+    boolean clickForTest(int x, int y) { return handleHotspotClick(x, y); }
+    boolean isSubscriptionCollapsedForTest(String id) { return collapsedSubscriptions.contains(id); }
+    Rectangle homeUpdatePlaqueBoundsForTest() { return homeUpdatePlaqueBounds.width > 0 ? new Rectangle(homeUpdatePlaqueBounds) : null; }
+    Rectangle homeGroupHeaderBoundsForTest(String id) { Rectangle r = homeGroupHeaderBounds.get(id); return r == null ? null : new Rectangle(r); }
+    Rectangle homeProfileRowBoundsForTest(String id) { Rectangle r = homeProfileRowBounds.get(id); return r == null ? null : new Rectangle(r); }
+    Rectangle homeAutoRowBoundsForTest() { return homeAutoRowBounds.width > 0 ? new Rectangle(homeAutoRowBounds) : null; }
+    boolean hasHotspotForTest(Rectangle r) {
+        for (Hotspot h : hotspots) if (h.bounds.equals(r)) return true;
+        return false;
+    }
 
     public void setHost(JFrameHost host) { this.host = host; }
     /** Re-reads themeMode from settings and invalidates cached scenery. */
@@ -267,11 +289,12 @@ public final class RootView extends JPanel {
             Updater.Phase p = updater.phase();
             if (p == Updater.Phase.AVAILABLE && lastUpdatePhase != Updater.Phase.AVAILABLE) {
                 Updater.Manifest m = updater.manifest();
-                toast("Доступно обновление ПК " + (m == null ? "" : m.versionName) + " · подробнее в «Ещё»", false);
+                toast("Доступно обновление, версия клиента " + (m == null ? "" : m.versionName) + " · нажмите на плашку на главной", false);
                 if (Experimental.isAvaloniaEnabled()) updater.downloadAsync();
             }
             if (p == Updater.Phase.READY_TO_INSTALL && lastUpdatePhase != Updater.Phase.READY_TO_INSTALL) {
-                toast("Обновление скачано и проверено. Нажмите «Установить и перезапустить».", false);
+                Updater.Manifest m = updater.manifest();
+                toast("Обновление " + (m == null ? "" : m.versionName) + " скачано и проверено. Установите его из карточки обновления.", false);
             }
             lastUpdatePhase = p;
             repaint();
@@ -307,6 +330,18 @@ public final class RootView extends JPanel {
     private Hotspot findHotspot(Point p) {
         for (int i = hotspots.size() - 1; i >= 0; i--) if (hotspots.get(i).bounds.contains(p)) return hotspots.get(i);
         return null;
+    }
+    /** Shared by real mouse presses and tests so painted hotspots and hit-testing always agree. */
+    private boolean handleHotspotClick(int x, int y) {
+        for (int i = hotspots.size() - 1; i >= 0; i--) {
+            Hotspot h = hotspots.get(i);
+            if (h.bounds.contains(x, y)) {
+                try { h.action.run(); } catch (Exception ex) { toast("Ошибка: " + ex.getMessage(), true); }
+                repaint();
+                return true;
+            }
+        }
+        return false;
     }
     private boolean isHover(int x, int y, int w, int h) { return hoverPoint.x >= x && hoverPoint.x < x + w && hoverPoint.y >= y && hoverPoint.y < y + h; }
     private JFrame windowFrame() {
@@ -414,6 +449,8 @@ public final class RootView extends JPanel {
         Graphics2D content = (Graphics2D) g.create();
         content.clipRect(SIDEBAR_W, 0, getWidth() - SIDEBAR_W, getHeight());
         updateCardOnScreen = false;
+        homeUpdatePlaqueBounds.setBounds(0, 0, 0, 0);
+        homeGroupHeaderBounds.clear(); homeProfileRowBounds.clear(); homeAutoRowBounds.setBounds(0, 0, 0, 0);
         try {
             switch (page) {
                 case HOME: paintHome(content); break;
@@ -591,18 +628,11 @@ public final class RootView extends JPanel {
         Ui.text(g, title, MAIN_X, 30, Theme.extrabold(29), Theme.TEXT_PRIMARY);
         Ui.text(g, subtitle, MAIN_X + 1, 71, Theme.regular(12.3f), Theme.TEXT_SECONDARY);
         if (showStatus) {
-            Engine.Phase ph = engine.phase();
-            String label; Color color; String dotColor = "";
-            switch (ph) {
-                case CONNECTED: { Integer best = bestLatency(); label = "ONLINE" + (best == null ? "" : " · " + best + " МС"); color = Theme.CONNECTED; break; }
-                case CONNECTING: label = "ПОДКЛЮЧЕНИЕ…"; color = Theme.WARNING; break;
-                case DISCONNECTING: label = "ОТКЛЮЧЕНИЕ…"; color = Theme.WARNING; break;
-                case ERROR: label = "ОШИБКА"; color = Theme.DANGER; break;
-                default: label = "STANDBY"; color = Theme.TEXT_SECONDARY;
-            }
+            String label = headerStatusLabel();
+            Color color = headerStatusColor();
             Font f = Theme.semibold(10.5f);
             int tw = Ui.width(g, label, f);
-        int pillW = tw + 40; int px = w - WIN_GROUP_RIGHT - WIN_GROUP_W - 10 - pillW; int py = 35;
+            int pillW = tw + 40; int px = w - WIN_GROUP_RIGHT - WIN_GROUP_W - 10 - pillW; int py = 35;
             Ui.fillRound(g, px, py, pillW, 30, 15, Theme.CHIP_BG);
             Ui.strokeRound(g, px, py, pillW, 30, 15, Theme.alpha(color, 0.30f), 1f);
             g.setColor(color); g.fill(new Ellipse2D.Float(px + 13, py + 11, 7, 7));
@@ -610,11 +640,29 @@ public final class RootView extends JPanel {
             addHotspot(px, py, pillW, 30, () -> { if (engine.phase() == Engine.Phase.ERROR) setPage(Page.LOGS); });
         }
     }
+    private String headerStatusLabel() {
+        switch (engine.phase()) {
+            case CONNECTED: { Integer best = bestLatency(); return "ONLINE" + (best == null ? "" : " · " + best + " МС"); }
+            case CONNECTING: return "ПОДКЛЮЧЕНИЕ…";
+            case DISCONNECTING: return "ОТКЛЮЧЕНИЕ…";
+            case ERROR: return "ОШИБКА";
+            default: return "STANDBY";
+        }
+    }
+    private Color headerStatusColor() {
+        switch (engine.phase()) {
+            case CONNECTED: return Theme.CONNECTED;
+            case CONNECTING: case DISCONNECTING: return Theme.WARNING;
+            case ERROR: return Theme.DANGER;
+            default: return Theme.TEXT_SECONDARY;
+        }
+    }
 
     // ------------------------------------------------------------------ HOME
     private void paintHome(Graphics2D g) {
         int w = getWidth(), h = getHeight();
         paintHeader(g, "Главная", "Личный прокси для вашего сервера", true);
+        paintHomeUpdatePlaque(g);
         int contentW = w - MAIN_X - RIGHT_MARGIN;
         int heroW = Math.min(560, contentW - 330);
         int heroY = 112, heroH = 390;
@@ -627,6 +675,89 @@ public final class RootView extends JPanel {
         paintEngineCard(g, rightX, ry, rightW, Math.max(88, heroY + heroH - ry));
         int sy = heroY + heroH + 16;
         paintServerListCard(g, MAIN_X, sy, contentW, h - RIGHT_MARGIN - sy, true);
+    }
+
+    /** True when the updater has an offered build to show on HOME (download errors count only with a manifest). */
+    private boolean isHomeUpdatePlaqueActive() {
+        if (updater == null || updater.manifest() == null) return false;
+        Updater.Phase p = updater.phase();
+        return p == Updater.Phase.AVAILABLE || p == Updater.Phase.DOWNLOADING
+                || p == Updater.Phase.READY_TO_INSTALL || p == Updater.Phase.ERROR;
+    }
+
+    /**
+     * Always-visible OTA plaque in the HOME header, left of the connection status pill. It lives
+     * entirely in free header space, so showing it never shifts the hero, Engine card or server
+     * list. Clicking it opens the modal with manifest notes and the primary install action.
+     */
+    private void paintHomeUpdatePlaque(Graphics2D g) {
+        if (!isHomeUpdatePlaqueActive()) return;
+        Updater.Phase p = updater.phase();
+        Updater.Manifest m = updater.manifest();
+        int w = getWidth();
+        int pillW = Ui.width(g, headerStatusLabel(), Theme.semibold(10.5f)) + 40;
+        int pillX = w - WIN_GROUP_RIGHT - WIN_GROUP_W - 10 - pillW;
+        float headerTextW = Math.max(Ui.width(g, "Главная", Theme.extrabold(29)),
+                Ui.width(g, "Личный прокси для вашего сервера", Theme.regular(12.3f)));
+        int maxW = pillX - 16 - (int) Math.ceil(MAIN_X + headerTextW + 14);
+        if (maxW < 150) return;
+        boolean error = p == Updater.Phase.ERROR;
+        boolean ready = p == Updater.Phase.READY_TO_INSTALL;
+        boolean downloading = p == Updater.Phase.DOWNLOADING;
+        Color tone = error ? Theme.DANGER : ready ? Theme.CONNECTED : Theme.ACCENT;
+        Color iconColor = error ? Theme.DANGER : ready ? Theme.CONNECTED : Theme.ACCENT_SECONDARY;
+        String version = m.versionName == null ? "" : m.versionName;
+        String title;
+        String detail;
+        float progress = 1f;
+        if (downloading) {
+            long total = Math.max(1, updater.totalBytes() > 0 ? updater.totalBytes() : m.sizeBytes);
+            long done = Math.max(0, Math.min(updater.downloadedBytes(), total));
+            progress = Math.min(1f, done / (float) total);
+            title = "Загрузка обновления " + version;
+            detail = formatBytes(done) + " из " + formatBytes(total) + " · " + Math.round(progress * 100f) + "%";
+        } else if (ready) {
+            title = "Обновление " + version + " готово к установке";
+            detail = "Нажмите, чтобы установить и перезапустить";
+        } else if (error) {
+            title = "Ошибка загрузки обновления " + version;
+            String err = updater.error();
+            detail = err == null || err.trim().isEmpty() ? "Нажмите, чтобы повторить загрузку" : err.trim();
+        } else {
+            title = "Доступно обновление";
+            detail = "версия клиента " + version + (m.sizeBytes > 0 ? " · " + formatBytes(m.sizeBytes) : "");
+        }
+        Font titleFont = Theme.bold(11.5f), detailFont = Theme.regular(9.9f);
+        int iconSize = 20, rightChevron = 12, rightPad = 12;
+        int textNatural = Math.max(Ui.width(g, title, titleFont), Ui.width(g, detail, detailFont));
+        int naturalW = 13 + iconSize + 9 + textNatural + 8 + rightChevron + rightPad;
+        int plaqueW = clamp(naturalW, 200, maxW);
+        int plaqueH = 50, px = pillX - 16 - plaqueW, py = 26;
+        boolean hover = isHover(px, py, plaqueW, plaqueH);
+        Ui.fillRound(g, px, py, plaqueW, plaqueH, 16, Theme.alpha(tone, hover ? 0.24f : 0.15f));
+        Ui.strokeRound(g, px, py, plaqueW, plaqueH, 16, Theme.alpha(tone, hover ? 0.68f : 0.44f), 1.1f);
+        Ui.icon(g, error ? "warning" : ready ? "shieldCheck" : "download", px + 13, py + 14, iconSize, iconColor, 1.8f);
+        int textX = px + 42;
+        int textW = plaqueW - 42 - rightPad - rightChevron - 8;
+        Ui.text(g, Ui.elide(g, title, titleFont, textW), textX, py + 6, titleFont, Theme.TEXT_PRIMARY);
+        Ui.text(g, Ui.elide(g, detail, detailFont, textW), textX, py + 24, detailFont, error ? Theme.DANGER : Theme.TEXT_SECONDARY);
+        if (downloading || ready) {
+            int bx = px + 12, bw = plaqueW - 24, by = py + plaqueH - 8, bh = 3;
+            Ui.fillRound(g, bx, by, bw, bh, 1.5, Theme.alpha(Theme.SURFACE_HIGH, 0.9f));
+            int fill = Math.round(bw * (ready ? 1f : progress));
+            if (fill > 0) {
+                Shape old = g.getClip();
+                g.clip(Ui.roundRect(bx, by, bw, bh, 1.5));
+                g.setPaint(new GradientPaint(bx, by, ready ? Theme.CONNECTED : Theme.ACCENT_SECONDARY,
+                        bx + bw, by, ready ? Theme.CONNECTED : Theme.ACCENT));
+                g.fillRect(bx, by, Math.max(2, fill), bh);
+                g.setClip(old);
+            }
+        }
+        Ui.icon(g, "chevron", px + plaqueW - rightPad - rightChevron, py + (plaqueH - 14) / 2, rightChevron + 2,
+                hover ? Theme.TEXT_PRIMARY : Theme.TEXT_TERTIARY, 1.8f);
+        homeUpdatePlaqueBounds.setBounds(px, py, plaqueW, plaqueH);
+        addHotspot(px, py, plaqueW, plaqueH, this::openUpdateDialog);
     }
 
     private String formatRate(long bytesPerSecond) { return formatBytes(Math.max(0, bytesPerSecond)) + "/с"; }
@@ -785,10 +916,87 @@ public final class RootView extends JPanel {
     }
 
     // ------------------------------------------------------------------ server rows
+    static final class HomeRow {
+        enum Kind { AUTO, GROUP, SERVER }
+        final Kind kind;
+        final Models.Subscription subscription;
+        final Models.Profile profile;
+        final String key;
+        HomeRow(Kind kind, Models.Subscription subscription, Models.Profile profile, String key) {
+            this.kind = kind; this.subscription = subscription; this.profile = profile; this.key = key;
+        }
+    }
+    private static final int HOME_SERVER_ROW_H = 54, HOME_GROUP_ROW_H = 34, HOME_ROW_GAP = 4;
+
+    private static int homeRowHeight(HomeRow.Kind kind) { return kind == HomeRow.Kind.GROUP ? HOME_GROUP_ROW_H : HOME_SERVER_ROW_H; }
+
+    /** Total painted height of HOME rows, including the 4 px gaps between them. */
+    static int homeRowsHeight(List<HomeRow> rows) {
+        int height = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            height += homeRowHeight(rows.get(i).kind);
+            if (i < rows.size() - 1) height += HOME_ROW_GAP;
+        }
+        return height;
+    }
+
+    private static String subscriptionKey(Models.Subscription sub, int index) {
+        if (sub != null && sub.id != null && !sub.id.trim().isEmpty()) return sub.id;
+        // Imports should always carry an id; the index fallback still makes id-less data collapsible.
+        return "index:" + index;
+    }
+
+    /** Display title for a subscription group, including local imports and untitled subscriptions. */
+    static String subscriptionGroupTitle(Models.Subscription sub) {
+        String title = sub == null || sub.title == null ? "" : sub.title.trim();
+        if (!title.isEmpty()) return title;
+        if (sub == null) return "Без названия";
+        return sub.url == null || sub.local ? "Локальный импорт" : "Подписка без названия";
+    }
+
+    private static String serversWord(int count) {
+        int mod10 = count % 10, mod100 = count % 100;
+        if (mod10 == 1 && mod100 != 11) return "сервер";
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return "сервера";
+        return "серверов";
+    }
+    static String serversCountLabel(int count) { return count + " " + serversWord(count); }
+
+    /**
+     * Paints rows for the HOME list: Auto first, then one header per non-empty subscription and
+     * its profiles when expanded. Collapsed groups keep their header but contribute no profile
+     * rows, hover rectangles or scroll height. Subscriptions are already in display order.
+     */
+    static List<HomeRow> buildHomeRows(Models.AppData data, Set<String> collapsed) {
+        List<HomeRow> rows = new ArrayList<>();
+        rows.add(new HomeRow(HomeRow.Kind.AUTO, null, null, "auto"));
+        if (data == null || data.subscriptions == null) return rows;
+        for (int i = 0; i < data.subscriptions.size(); i++) {
+            Models.Subscription sub = data.subscriptions.get(i);
+            if (sub == null || sub.profiles == null || sub.profiles.isEmpty()) continue;
+            String key = subscriptionKey(sub, i);
+            rows.add(new HomeRow(HomeRow.Kind.GROUP, sub, null, key));
+            if (collapsed != null && collapsed.contains(key)) continue;
+            for (Models.Profile p : sub.profiles) {
+                if (p != null) rows.add(new HomeRow(HomeRow.Kind.SERVER, sub, p, key));
+            }
+        }
+        return rows;
+    }
+
+    private void toggleSubscriptionGroup(String key) {
+        if (key == null || key.isEmpty()) return;
+        // Collapse state is in-memory only, keyed by the subscription id. It never touches selection.
+        if (!collapsedSubscriptions.remove(key)) collapsedSubscriptions.add(key);
+        homeServerScroll = clamp(homeServerScroll, 0, homeServerMax);
+        repaint();
+    }
+
     private void paintServerListCard(Graphics2D g, int x, int y, int w, int h, boolean home) {
         paintCardBase(g, x, y, w, h, 26);
+        homeServerCardBounds = new Rectangle(x, y, w, h);
         List<Models.Profile> profiles = store.data.allProfiles();
-        int totalRows = profiles.size() + 1;
+        List<HomeRow> rows = buildHomeRows(store.data, collapsedSubscriptions);
         Ui.text(g, "СЕРВЕРЫ ПОДКЛЮЧЕНИЯ · " + profiles.size(), x + 20, y + 16, Theme.semibold(9.5f), Theme.TEXT_TERTIARY);
         Font actionFont = Theme.semibold(10.5f);
         int addW = 92, pingW = 64;
@@ -805,12 +1013,9 @@ public final class RootView extends JPanel {
         addHotspot(addX, y + 8, addW, 28, () -> { if (host != null) host.openImport(); });
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, y + 47, x + w - 18, y + 47);
 
-        int rowH = 54, gap = 4, listTop = y + 54, listBottom = y + h - 8;
-        int visible = Math.max(1, (listBottom - listTop) / (rowH + gap));
-        int maxFirst = Math.max(0, totalRows - visible);
-        if (home) homeServerMax = maxFirst;
-        int first = home ? clamp(homeServerScroll, 0, maxFirst) : 0;
+        int listTop = y + 54, listBottom = y + h - 8, viewH = listBottom - listTop;
         if (profiles.isEmpty()) {
+            if (home) { homeServerMax = 0; homeServerScroll = 0; }
             int cy = y + 90;
             Ui.icon(g, "plus", x + w / 2f - 20, cy, 40, Theme.alpha(Theme.ACCENT_SECONDARY, 0.85f), 1.8f);
             Ui.textCentered(g, "Пока нет серверов", x + w / 2f, cy + 52, Theme.bold(16), Theme.TEXT_PRIMARY);
@@ -821,23 +1026,91 @@ public final class RootView extends JPanel {
             addHotspot(bx, by, bw, 42, () -> { if (host != null) host.openImport(); });
             return;
         }
-        for (int idx = 0; idx < visible; idx++) {
-            int rowIndex = first + idx;
-            if (rowIndex >= totalRows) break;
-            int ry = listTop + idx * (rowH + gap);
-            boolean auto = rowIndex == 0;
-            Models.Profile p = auto ? null : profiles.get(rowIndex - 1);
-            boolean selected = auto ? store.data.settings.autoSelectServer : (!store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId));
-            paintServerRow(g, x + 14, ry, w - 28, rowH, auto, p, selected);
-            final Models.Profile target = p;
-            addScrolledHotspot(x + 14, ry, w - 28, rowH, auto ? () -> selectAuto() : () -> { if (target != null) selectProfile(target.id); });
+        int contentH = homeRowsHeight(rows);
+        int maxScroll = Math.max(0, contentH - Math.max(0, viewH));
+        if (home) {
+            homeServerMax = maxScroll;
+            homeServerScroll = clamp(homeServerScroll, 0, maxScroll);
         }
-        if (totalRows > visible) {
-            int dotX = x + w - 12; int trackTop = y + 64; int trackH = Math.max(20, h - 88);
+        int scroll = home ? homeServerScroll : 0;
+        Rectangle viewport = new Rectangle(x + 14, listTop, w - 28, Math.max(0, viewH));
+        if (viewH > 0) {
+            Graphics2D clipped = (Graphics2D) g.create();
+            try {
+                clipped.clipRect(viewport.x, viewport.y, viewport.width, viewport.height);
+                int ry = listTop - scroll;
+                for (HomeRow row : rows) {
+                    int rh = homeRowHeight(row.kind);
+                    boolean visible = ry + rh > listTop && ry < listTop + viewH;
+                    if (visible) {
+                        if (row.kind == HomeRow.Kind.AUTO) {
+                            paintServerRow(clipped, x + 14, ry, w - 28, rh, true, null, store.data.settings.autoSelectServer);
+                        } else if (row.kind == HomeRow.Kind.GROUP) {
+                            paintServerGroupRow(clipped, x + 14, ry, w - 28, rh, row.subscription, row.key);
+                        } else {
+                            Models.Profile p = row.profile;
+                            boolean selected = !store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId);
+                            paintServerRow(clipped, x + 14, ry, w - 28, rh, false, p, selected);
+                        }
+                        Rectangle hit = new Rectangle(x + 14, ry, w - 28, rh).intersection(viewport);
+                        if (!hit.isEmpty()) {
+                            final HomeRow targetRow = row;
+                            Runnable action = row.kind == HomeRow.Kind.AUTO ? this::selectAuto
+                                    : row.kind == HomeRow.Kind.GROUP ? () -> toggleSubscriptionGroup(targetRow.key)
+                                    : () -> { if (targetRow.profile != null) selectProfile(targetRow.profile.id); };
+                            addScrolledHotspot(hit.x, hit.y, hit.width, hit.height, action);
+                            if (home) {
+                                if (row.kind == HomeRow.Kind.AUTO) homeAutoRowBounds.setBounds(hit);
+                                else if (row.kind == HomeRow.Kind.GROUP) homeGroupHeaderBounds.put(row.key, hit);
+                                else if (row.profile != null) homeProfileRowBounds.put(row.profile.id, hit);
+                            }
+                        }
+                    }
+                    ry += rh + HOME_ROW_GAP;
+                }
+            } finally { clipped.dispose(); }
+        }
+        if (maxScroll > 0) {
+            int dotX = x + w - 12; int trackTop = listTop; int trackH = viewH;
             Ui.fillRound(g, dotX, trackTop, 3, trackH, 1.5, Theme.OUTLINE_SOFT);
-            double ratio = maxFirst > 0 ? first / (double) maxFirst : 0;
-            Ui.fillRound(g, dotX, trackTop + ratio * (trackH - 30), 3, 30, 1.5, Theme.ACCENT);
+            int thumbH = Math.min(trackH, Math.max(30, Math.round(trackH * (viewH / (float) contentH))));
+            double ratio = maxScroll > 0 ? scroll / (double) maxScroll : 0;
+            Ui.fillRound(g, dotX, trackTop + ratio * Math.max(0, trackH - thumbH), 3, thumbH, 1.5, Theme.ACCENT);
         }
+    }
+
+    private void paintServerGroupRow(Graphics2D g, int x, int y, int w, int h, Models.Subscription sub, String key) {
+        boolean hover = isHover(x, y, w, h);
+        boolean collapsed = collapsedSubscriptions.contains(key);
+        boolean hasSelected = false;
+        if (!store.data.settings.autoSelectServer && sub != null && sub.profiles != null) {
+            String selectedId = store.data.settings.selectedProfileId;
+            for (Models.Profile p : sub.profiles) if (p != null && p.id.equals(selectedId)) { hasSelected = true; break; }
+        }
+        if (hover) Ui.fillRound(g, x, y, w, h, 12, Theme.alpha(Theme.SURFACE_HIGH, 0.72f));
+        else Ui.fillRound(g, x, y, w, h, 12, Theme.alpha(Theme.SURFACE_HIGH, 0.40f));
+        if (hasSelected) Ui.strokeRound(g, x, y, w, h, 12, Theme.alpha(Theme.ACCENT, 0.32f), 1f);
+        Graphics2D cg = (Graphics2D) g.create();
+        try {
+            cg.translate(x + 17.0, y + h / 2.0);
+            if (!collapsed) cg.rotate(Math.PI / 2.0);
+            Ui.icon(cg, "chevron", -6f, -6f, 12f, hasSelected ? Theme.ACCENT_SECONDARY : (hover ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY), 1.8f);
+        } finally { cg.dispose(); }
+        String title = subscriptionGroupTitle(sub);
+        String countLabel = serversCountLabel(sub == null || sub.profiles == null ? 0 : sub.profiles.size());
+        Font countFont = Theme.semibold(9.2f);
+        int pillX = x + w - 12 - (Ui.width(g, countLabel, countFont) + 22);
+        Ui.pill(g, countLabel, pillX, y + h / 2f, countFont,
+                hasSelected ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY,
+                Theme.alpha(hasSelected ? Theme.ACCENT : Theme.SURFACE_HIGH, hasSelected ? 0.18f : 0.85f));
+        if (hasSelected) {
+            g.setColor(Theme.ACCENT_SECONDARY);
+            g.fill(new Ellipse2D.Float(pillX - 13, y + h / 2f - 3, 6, 6));
+        }
+        int titleX = x + 32, titleRight = pillX - (hasSelected ? 21 : 8);
+        Font titleFont = Theme.semibold(11.3f);
+        Ui.text(g, Ui.elide(g, title, titleFont, Math.max(20, titleRight - titleX)), titleX, y + (h - 15) / 2f, titleFont,
+                hover || hasSelected ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
     }
 
     private void paintServerRow(Graphics2D g, int x, int y, int w, int h, boolean auto, Models.Profile p, boolean selected) {
@@ -1654,6 +1927,15 @@ public final class RootView extends JPanel {
         y += 84;
         maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.EXPERIMENTS, clamp(sc, 0, maxPageScroll));
+    }
+
+    /** Opens the modal OTA dialog from the HOME plaque; network work stays in Updater's worker thread. */
+    private void openUpdateDialog() {
+        if (!isHomeUpdatePlaqueActive() || updater == null) return;
+        if (java.awt.GraphicsEnvironment.isHeadless()) return;
+        Window owner = SwingUtilities.getWindowAncestor(this);
+        if (owner == null) return;
+        new UpdateDialog(owner, updater, this::updateAction).setVisible(true);
     }
 
     private void updateAction() {

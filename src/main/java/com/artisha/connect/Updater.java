@@ -44,6 +44,7 @@ public final class Updater {
     public Updater(Store store) { this(store, AppInfo.UPDATE_MANIFEST_URL); }
 
     public void addListener(Runnable listener) { listeners.add(listener); }
+    public void removeListener(Runnable listener) { listeners.remove(listener); }
     private void fire() { for (Runnable r : listeners) try { r.run(); } catch (Exception ignored) {} }
     public Phase phase() { return phase; }
     public Manifest manifest() { return manifest; }
@@ -59,6 +60,7 @@ public final class Updater {
         this.phase = phase; this.manifest = manifest; this.downloadedBytes = downloadedBytes;
         this.totalBytes = totalBytes; this.downloadSpeedBytesPerSec = downloadSpeed; this.error = null;
     }
+    void setDemoErrorForScreenshots(String error) { this.error = error; }
 
     public void checkAsync(boolean manual) { new Thread(() -> checkNow(manual), "artisha-update-check").start(); }
     /** Blocking update check (used by the worker thread and --check-update). */

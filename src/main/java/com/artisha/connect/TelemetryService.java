@@ -83,6 +83,7 @@ public final class TelemetryService {
         Models.Profile selected = store.data.selectedProfile();
         m.put("profile", selected == null ? "" : selected.name);
         putConfigMetadata(m, store.data);
+        m.put("subscriptionHash", subscriptionHash(store.data));
         List<String> lines = new ArrayList<>();
         List<Store.LogEntry> logs = store.snapshotLogs();
         SimpleDateFormat fmt = new SimpleDateFormat("HH:mm:ss", Locale.US);
@@ -159,6 +160,24 @@ public final class TelemetryService {
         String suffix = local ? "локальный импорт" : host;
         String title = safeTitle(sub.title);
         return oneLine(title.isEmpty() ? suffix : title + " · " + suffix, 200);
+    }
+
+    /** Privacy-safe account binding: only a SHA-256 of the normalized subscription URL is sent. */
+    static String subscriptionHash(Models.AppData data) {
+        if (data == null) return "";
+        Models.Profile selected = data.selectedProfile();
+        Models.Subscription sub = selected == null ? null : data.subscriptionOf(selected.id);
+        if (sub == null) sub = data.subscriptions.isEmpty() ? null : data.subscriptions.get(0);
+        if (sub == null || sub.local || sub.url == null) return "";
+        String normalized = sub.url.trim();
+        while (normalized.endsWith("/")) normalized = normalized.substring(0, normalized.length() - 1);
+        if (normalized.isEmpty()) return "";
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(normalized.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) hex.append(String.format(Locale.US, "%02x", b & 0xff));
+            return hex.toString();
+        } catch (Exception e) { return ""; }
     }
 
     static boolean isOfficialHost(String host) {
