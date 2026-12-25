@@ -27,6 +27,7 @@ namespace ArtishaInstall {
         static int Main(string[] args) {
             bool quiet = false, noLaunch = false, desktop = true, startMenu = true, autoUpdate = false;
             string target = null;
+            string previewDir = null;
             int waitPid = 0;
             foreach (string a in args) {
                 string low = a.ToLowerInvariant();
@@ -37,11 +38,24 @@ namespace ArtishaInstall {
                 else if (low == "/autoupdate") autoUpdate = true;
                 else if (low.StartsWith("/pid=")) { int.TryParse(a.Substring(5).Trim('"'), out waitPid); }
                 else if (low.StartsWith("/dir=")) { target = a.Substring(5).Trim('"'); }
+                else if (low.StartsWith("/preview=")) { previewDir = a.Substring(9).Trim('"'); }
             }
             if (autoUpdate) quiet = true;
             string version = InstallerInfo.Version;
             string existing = ExistingInstallLocation();
             if (target == null && existing != null) target = existing;
+
+            if (previewDir != null) {
+                try {
+                    Application.EnableVisualStyles();
+                    Application.SetCompatibleTextRenderingDefault(false);
+                    InstallUi.RenderPreviews(previewDir, version, target ?? DefaultUiTarget(), existing != null);
+                    return 0;
+                } catch (Exception ex) {
+                    Console.Error.WriteLine("Installer preview failed: " + ex);
+                    return 1;
+                }
+            }
 
             if (!quiet) {
                 Application.EnableVisualStyles();
@@ -103,8 +117,10 @@ namespace ArtishaInstall {
                     int elevatedCode = RunElevated(target, desktop, startMenu, quiet, noLaunch);
                     if (elevatedCode != 0) return elevatedCode;
                     if (!quiet) {
-                        ShowSuccess(target, version, noLaunch);
-                        return noLaunch ? 0 : LaunchApp(target, false);
+                        using (InstallProgressForm done = new InstallProgressForm(version, target, desktop, startMenu, noLaunch, true)) {
+                            done.ShowDialog();
+                            return !noLaunch && done.LaunchRequested ? LaunchApp(target, false) : 0;
+                        }
                     }
                     return noLaunch ? 0 : LaunchApp(target, true);
                 } else {
@@ -114,14 +130,17 @@ namespace ArtishaInstall {
             }
 
             try {
+                if (!quiet) {
+                    using (InstallProgressForm progress = new InstallProgressForm(version, target, desktop, startMenu, noLaunch, false)) {
+                        progress.ShowDialog();
+                        if (!progress.Installed) return 1;
+                        return !noLaunch && progress.LaunchRequested ? LaunchApp(target, false) : 0;
+                    }
+                }
                 ExtractPayload(target);
                 WriteUninstaller(target, version);
                 try { RunPostInstall(target, version, desktop, startMenu); }
                 catch (Exception ex) { Console.Error.WriteLine("Post-install integration skipped: " + ex.Message); }
-                if (!quiet) {
-                    ShowSuccess(target, version, noLaunch);
-                    return noLaunch ? 0 : LaunchApp(target, false);
-                }
                 return noLaunch ? 0 : LaunchApp(target, true);
             } catch (Exception ex) {
                 try { Console.Error.WriteLine("Artisha Connect installer: " + ex); } catch (Exception) {}
@@ -214,7 +233,7 @@ namespace ArtishaInstall {
             return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
         }
 
-        static string NormalizeTarget(string raw) {
+        internal static string NormalizeTarget(string raw) {
             string value = (raw ?? "").Trim().Trim('"');
             if (value.Length == 0) throw new Exception("Папка установки не указана");
             if (!Path.IsPathRooted(value)) throw new Exception("Укажите полный путь, например C:\\Program Files\\Artisha Connect");
@@ -223,7 +242,7 @@ namespace ArtishaInstall {
             return full;
         }
 
-        static bool IsDriveRoot(string path) {
+        internal static bool IsDriveRoot(string path) {
             string root = Path.GetPathRoot(path);
             if (root == null) return false;
             return string.Equals(path.TrimEnd('\\', '/'), root.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
@@ -287,151 +306,16 @@ namespace ArtishaInstall {
             }
         }
 
-        sealed class InstallerForm : Form {
-            readonly TextBox pathBox = new TextBox();
-            readonly CheckBox desktopBox = new CheckBox();
-            readonly CheckBox startMenuBox = new CheckBox();
-            readonly Label errorLabel = new Label();
-            readonly bool hasExisting;
-            readonly string version;
+        internal static void ExtractPayload(string target) { ExtractPayload(target, null); }
 
-            public string SelectedPath { get { return pathBox.Text.Trim(); } }
-            public bool DesktopShortcut { get { return desktopBox.Checked; } }
-            public bool StartMenuShortcut { get { return startMenuBox.Checked; } }
-
-            public InstallerForm(string version, string initialPath, bool hasExisting) {
-                this.version = version;
-                this.hasExisting = hasExisting;
-                Text = AppName + (hasExisting ? " — обновление" : " — установка");
-                ClientSize = new Size(620, 390);
-                StartPosition = FormStartPosition.CenterScreen;
-                FormBorderStyle = FormBorderStyle.FixedDialog;
-                MaximizeBox = false;
-                MinimizeBox = false;
-                ShowInTaskbar = true;
-                Font = new Font("Segoe UI", 9.75f, FontStyle.Regular);
-                BackColor = Color.White;
-                try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) {}
-
-                Panel header = new Panel();
-                header.Location = new Point(0, 0);
-                header.Size = new Size(620, 82);
-                header.BackColor = Color.FromArgb(9, 24, 40);
-                Controls.Add(header);
-                Label title = new Label();
-                title.Text = AppName + " " + version;
-                title.Font = new Font("Segoe UI", 18f, FontStyle.Bold);
-                title.ForeColor = Color.FromArgb(230, 243, 255);
-                title.AutoSize = true;
-                title.Location = new Point(24, 16);
-                header.Controls.Add(title);
-                Label subtitle = new Label();
-                subtitle.Text = hasExisting ? "Обновление приложения · можно выбрать другую папку" : "Установка приложения для Windows";
-                subtitle.Font = new Font("Segoe UI", 9.25f);
-                subtitle.ForeColor = Color.FromArgb(140, 191, 225);
-                subtitle.AutoSize = true;
-                subtitle.Location = new Point(27, 51);
-                header.Controls.Add(subtitle);
-
-                Label intro = new Label();
-                intro.Text = hasExisting
-                    ? "Найдена установленная версия. Выберите папку для установки обновления — файлы будут обновлены на месте. Запущенное приложение будет закрыто автоматически."
-                    : "Выберите папку, в которую установить Artisha Connect. Приложение устанавливается для текущего пользователя; при установке в Program Files Windows запросит права администратора.";
-                intro.Location = new Point(24, 98);
-                intro.Size = new Size(572, 54);
-                intro.ForeColor = Color.FromArgb(40, 55, 72);
-                Controls.Add(intro);
-
-                Label pathLabel = new Label();
-                pathLabel.Text = "Папка установки:";
-                pathLabel.AutoSize = true;
-                pathLabel.Location = new Point(24, 159);
-                pathLabel.ForeColor = Color.FromArgb(40, 55, 72);
-                Controls.Add(pathLabel);
-
-                pathBox.Location = new Point(24, 183);
-                pathBox.Size = new Size(470, 29);
-                pathBox.Text = initialPath;
-                pathBox.Font = new Font("Segoe UI", 10f);
-                Controls.Add(pathBox);
-
-                Button browse = new Button();
-                browse.Text = "Обзор…";
-                browse.Location = new Point(504, 182);
-                browse.Size = new Size(92, 31);
-                browse.Click += delegate(object sender, EventArgs e) {
-                    using (FolderBrowserDialog dialog = new FolderBrowserDialog()) {
-                        dialog.Description = "Выберите папку для установки Artisha Connect";
-                        dialog.ShowNewFolderButton = true;
-                        try { dialog.SelectedPath = Directory.Exists(pathBox.Text) ? pathBox.Text : Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles); } catch (Exception) {}
-                        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                        string selected = dialog.SelectedPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                        string leaf = Path.GetFileName(selected);
-                        if (!string.Equals(leaf, AppName, StringComparison.OrdinalIgnoreCase) && !File.Exists(Path.Combine(selected, AppName + ".exe"))) {
-                            selected = Path.Combine(selected, AppName);
-                        }
-                        pathBox.Text = selected;
-                        errorLabel.Text = "";
-                    }
-                };
-                Controls.Add(browse);
-
-                desktopBox.Text = "Создать ярлык на рабочем столе";
-                desktopBox.Checked = true;
-                desktopBox.AutoSize = true;
-                desktopBox.Location = new Point(24, 228);
-                Controls.Add(desktopBox);
-
-                startMenuBox.Text = "Создать ярлык в меню «Пуск»";
-                startMenuBox.Checked = true;
-                startMenuBox.AutoSize = true;
-                startMenuBox.Location = new Point(24, 255);
-                Controls.Add(startMenuBox);
-
-                errorLabel.Text = "";
-                errorLabel.ForeColor = Color.FromArgb(190, 40, 50);
-                errorLabel.Location = new Point(24, 288);
-                errorLabel.Size = new Size(570, 34);
-                Controls.Add(errorLabel);
-
-                Button install = new Button();
-                install.Text = hasExisting ? "Обновить" : "Установить";
-                install.Location = new Point(394, 335);
-                install.Size = new Size(108, 34);
-                install.Click += delegate(object sender, EventArgs e) { ValidateAndClose(); };
-                Controls.Add(install);
-
-                Button cancel = new Button();
-                cancel.Text = "Отмена";
-                cancel.Location = new Point(508, 335);
-                cancel.Size = new Size(88, 34);
-                cancel.Click += delegate(object sender, EventArgs e) { DialogResult = DialogResult.Cancel; Close(); };
-                Controls.Add(cancel);
-
-                AcceptButton = install;
-                CancelButton = cancel;
-            }
-
-            void ValidateAndClose() {
-                try {
-                    string target = NormalizeTarget(pathBox.Text);
-                    if (IsDriveRoot(target)) { errorLabel.Text = "Выберите отдельную папку, а не корень диска."; return; }
-                    pathBox.Text = target;
-                    DialogResult = DialogResult.OK;
-                    Close();
-                } catch (Exception ex) {
-                    errorLabel.Text = ex.Message;
-                }
-            }
-        }
-
-        static void ExtractPayload(string target) {
+        internal static void ExtractPayload(string target, Action<int, int, string> progress) {
             Assembly asm = Assembly.GetExecutingAssembly();
             using (Stream payload = asm.GetManifestResourceStream("payload.zip")) {
                 if (payload == null) throw new Exception("В установщике отсутствует встроенный payload.zip");
                 using (ZipArchive zip = new ZipArchive(payload, ZipArchiveMode.Read)) {
                     string fullTarget = Path.GetFullPath(target);
                     if (!fullTarget.EndsWith(Path.DirectorySeparatorChar.ToString())) fullTarget += Path.DirectorySeparatorChar;
+                    int index = 0, total = zip.Entries.Count;
                     foreach (ZipArchiveEntry entry in zip.Entries) {
                         if (string.IsNullOrEmpty(entry.Name)) continue;
                         string relative = entry.FullName.Replace('/', Path.DirectorySeparatorChar).Replace('\\', Path.DirectorySeparatorChar);
@@ -443,6 +327,8 @@ namespace ArtishaInstall {
                         using (FileStream output = new FileStream(destination, FileMode.Create, FileAccess.Write, FileShare.None)) {
                             input.CopyTo(output);
                         }
+                        index++;
+                        if (progress != null) progress(index, total, relative);
                     }
                 }
             }
@@ -480,7 +366,7 @@ namespace ArtishaInstall {
             }
         }
 
-        static void WriteUninstaller(string target, string version) {
+        internal static void WriteUninstaller(string target, string version) {
             string ps = "$ErrorActionPreference='SilentlyContinue'\n" +
                 "$dir = Split-Path -Parent $MyInvocation.MyCommand.Path\n" +
                 "Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Artisha Connect.lnk') -Force\n" +
@@ -495,7 +381,7 @@ namespace ArtishaInstall {
 
         static string Ps(string value) { return "'" + value.Replace("'", "''") + "'"; }
 
-        static void RunPostInstall(string target, string version, bool desktop, bool startMenu) {
+        internal static void RunPostInstall(string target, string version, bool desktop, bool startMenu) {
             string exe = Path.Combine(target, AppName + ".exe");
             string icon = Path.Combine(target, "app", "resources", "app.ico");
             StringBuilder ps = new StringBuilder();

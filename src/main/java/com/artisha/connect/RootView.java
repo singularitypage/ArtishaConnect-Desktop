@@ -1380,7 +1380,7 @@ public final class RootView extends JPanel {
             } else quota = cur.url == null ? "Локальный профиль не требует обновления" : "Квота не указана сервером подписки · интервал " + cur.updateIntervalHours + " ч";
             Ui.text(g, quota, x + 18, y + 104, Theme.medium(10.6f), cur.totalBytes > 0 ? Theme.ACCENT_SECONDARY : Theme.TEXT_TERTIARY);
 
-            int delW = 76, delX = x + cw - 18 - delW, delY = y + 16;
+            int delW = 86, delX = x + cw - 18 - delW, delY = y + 16;
             boolean delHover = isHover(delX, delY, delW, 30);
             Ui.fillRound(g, delX, delY, delW, 30, 12, delHover ? Theme.alpha(Theme.DANGER, 0.18f) : Theme.alpha(Theme.DANGER, 0.08f));
             Ui.strokeRound(g, delX, delY, delW, 30, 12, Theme.alpha(Theme.DANGER, 0.28f), 1f);
@@ -1389,7 +1389,7 @@ public final class RootView extends JPanel {
             final Models.Subscription subForDelete = cur;
             addScrolledHotspot(delX, delY, delW, 30, () -> confirmRemoveSubscription(subForDelete));
             if (cur.url != null) {
-                int refW = 94, refX = delX - refW - 6;
+                int refW = 100, refX = delX - refW - 6;
                 boolean refHover = isHover(refX, delY, refW, 30);
                 Ui.fillRound(g, refX, delY, refW, 30, 12, refHover ? Theme.alpha(Theme.ACCENT, 0.24f) : Theme.alpha(Theme.ACCENT, 0.11f));
                 Ui.strokeRound(g, refX, delY, refW, 30, 12, Theme.alpha(Theme.ACCENT, 0.36f), 1f);
@@ -1474,8 +1474,12 @@ public final class RootView extends JPanel {
         if (hover) Ui.fillRound(g, x, y, w, 58, 14, Theme.alpha(Theme.SURFACE_HIGH, 0.45f));
         if (enabled) Ui.toggle(g, x + w - 60, y + 28, on, Theme.ACCENT, Theme.SURFACE_HIGH, Color.WHITE);
         else { Ui.fillRound(g, x + w - 60, y + 16, 42, 24, 12, Theme.alpha(Theme.SURFACE_HIGH, 0.55f)); g.setColor(Theme.TEXT_TERTIARY); g.fill(new Ellipse2D.Float(x + w - 60 + 4, y + 20, 16, 16)); }
-        Ui.text(g, Ui.elide(g, title, Theme.semibold(12.8f), w - 80), x + 2, y + 6, Theme.semibold(12.8f), enabled ? Theme.TEXT_PRIMARY : Theme.TEXT_TERTIARY);
-        Ui.text(g, Ui.elide(g, subtitle, Theme.regular(10.3f), w - 80), x + 2, y + 29, Theme.regular(10.3f), Theme.TEXT_TERTIARY);
+        // Keep the hover frame's left edge outside the label. Text at x+2 touched the rounded
+        // highlight border on hover, which looked like the frame was cutting into the letters.
+        int textX = x + 18;
+        int textW = Math.max(40, w - 96);
+        Ui.text(g, Ui.elide(g, title, Theme.semibold(12.8f), textW), textX, y + 6, Theme.semibold(12.8f), enabled ? Theme.TEXT_PRIMARY : Theme.TEXT_TERTIARY);
+        Ui.text(g, Ui.elide(g, subtitle, Theme.regular(10.3f), textW), textX, y + 29, Theme.regular(10.3f), Theme.TEXT_TERTIARY);
         if (enabled) addScrolledHotspot(x, y, w, 58, action);
     }
 
