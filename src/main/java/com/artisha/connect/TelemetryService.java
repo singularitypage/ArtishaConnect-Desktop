@@ -148,6 +148,8 @@ public final class TelemetryService {
         if (sub != null && sub.local) return "third_party";
         String server = profile == null ? "" : normalizeHost(profile.server);
         String subHost = sub == null ? "" : hostOfUrl(sub.url);
+        String rustOrigin = CoreService.configOrigin(profile == null ? "" : profile.server, sub == null ? "" : sub.url, false);
+        if (rustOrigin != null && (!rustOrigin.isEmpty() || (profile == null && sub == null))) return rustOrigin;
         if (isOfficialHost(server) || isOfficialHost(subHost)) return "own";
         return profile != null || sub != null ? "third_party" : "";
     }
@@ -155,6 +157,8 @@ public final class TelemetryService {
     /** User-facing subscription identity: title + host, or the local-import marker. Never the URL/path. */
     static String configSubscription(Models.Subscription sub) {
         if (sub == null) return "";
+        String rustLabel = CoreService.subscriptionLabel(sub.title, sub.url, sub.local);
+        if (rustLabel != null) return rustLabel;
         String host = hostOfUrl(sub.url);
         boolean local = sub.local || host.isEmpty();
         String suffix = local ? "локальный импорт" : host;

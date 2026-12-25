@@ -71,6 +71,24 @@ public final class CoreService {
     public static String singBoxVersion() { return "1.14.10"; }
     public static String rustVersion() { return init() && loaded ? "artisha-core-rs 0.3.0 · Rust JNI" : "Rust JNI недоступен"; }
 
+    /** Shared Rust provenance rules; null means the Java fallback should be used. */
+    public static String configOrigin(String profileServer, String subscriptionUrl, boolean localImport) {
+        if (!init()) return null;
+        try {
+            return RustCore.nativeConfigOrigin(profileServer == null ? "" : profileServer,
+                    subscriptionUrl == null ? "" : subscriptionUrl, localImport);
+        } catch (Throwable ignored) { return null; }
+    }
+
+    /** Shared Rust label formatting with pasted-URL sanitization; null keeps the Java fallback. */
+    public static String subscriptionLabel(String title, String subscriptionUrl, boolean localImport) {
+        if (!init()) return null;
+        try {
+            return RustCore.nativeSubscriptionLabel(title == null ? "" : title,
+                    subscriptionUrl == null ? "" : subscriptionUrl, localImport);
+        } catch (Throwable ignored) { return null; }
+    }
+
     public static List<Models.Profile> parseText(String input, String sourceId) {
         if (!init()) throw new IllegalArgumentException("Rust-ядро недоступно: " + loadError);
         String responseText = RustCore.nativeParseText(input, sourceId);

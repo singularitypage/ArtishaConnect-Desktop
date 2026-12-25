@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use jni::objects::{JClass, JString};
-use jni::sys::jstring;
+use jni::sys::{jboolean, jstring};
 use jni::JNIEnv;
 use serde_json::{json, Map, Value};
 
@@ -34,6 +34,42 @@ pub extern "system" fn Java_com_artisha_vpn_rust_RustCore_nativeVersion<'local>(
     _class: JClass<'local>,
 ) -> jstring {
     java_string(&mut env, CORE_VERSION.to_string())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_artisha_vpn_rust_RustCore_nativeConfigOrigin<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    profile_server: JString<'local>,
+    subscription_url: JString<'local>,
+    local_import: jboolean,
+) -> jstring {
+    let (Some(profile_server), Some(subscription_url)) = (
+        read_string(&mut env, &profile_server),
+        read_string(&mut env, &subscription_url),
+    ) else {
+        return java_string(&mut env, String::new());
+    };
+    let origin = crate::insights::config_origin_for_url(&profile_server, &subscription_url, local_import != 0);
+    java_string(&mut env, origin.to_string())
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_artisha_vpn_rust_RustCore_nativeSubscriptionLabel<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    title: JString<'local>,
+    subscription_url: JString<'local>,
+    local_import: jboolean,
+) -> jstring {
+    let (Some(title), Some(subscription_url)) = (
+        read_string(&mut env, &title),
+        read_string(&mut env, &subscription_url),
+    ) else {
+        return java_string(&mut env, String::new());
+    };
+    let label = crate::insights::subscription_label_for_url(&title, &subscription_url, local_import != 0);
+    java_string(&mut env, label)
 }
 
 #[no_mangle]
