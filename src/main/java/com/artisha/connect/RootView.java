@@ -89,6 +89,14 @@ public final class RootView extends JPanel {
     private final Map<String, Rectangle> homeGroupHeaderBounds = new LinkedHashMap<>();
     private final Map<String, Rectangle> homeProfileRowBounds = new LinkedHashMap<>();
     private Rectangle homeAutoRowBounds = new Rectangle();
+    /** Cached wrapped journal rows; avoids reflowing/redacting every log on every paint. */
+    private final List<LogRenderBlock> logRenderBlocks = new ArrayList<>();
+    private int logRenderWidth = -1, logRenderSize = -1, logRenderTotalHeight = 0;
+    private long logRenderFirstTs = 0L, logRenderLastTs = 0L;
+    private String logRenderLastMessage = "";
+    private int logRenderBuilds = 0;
+    /** Bounds in order: Очистить, Скопировать, Отправить (tests verify the 10 px gap). */
+    private final Rectangle[] logsHeaderButtonBounds = {new Rectangle(), new Rectangle(), new Rectangle()};
     private final List<Hotspot> hotspots = new ArrayList<>();
     private Point hoverPoint = new Point(-1, -1);
     private boolean windowDragActive = false;
@@ -222,9 +230,12 @@ public final class RootView extends JPanel {
 
     /** Whether the current screen state has a running animation that needs the next 60 fps frame. */
     boolean needsAnimationFrame(long now) {
-        if (snowActive()) return true;
         if (toast != null && now <= toastUntil && now >= toastShownAt
                 && (now - toastShownAt < TOAST_FADE_IN_MS || toastUntil - now < TOAST_FADE_OUT_MS)) return true;
+        // The journal can contain thousands of wrapped lines. Snow stays as a static overlay there;
+        // scrolling still repaints it, but the 60 fps animation clock must not reflow the whole list.
+        if (page == Page.LOGS) return false;
+        if (snowActive()) return true;
         if (page == Page.HOME) {
             Engine.Phase ph = engine.phase();
             return ph == Engine.Phase.CONNECTED || ph == Engine.Phase.CONNECTING || ph == Engine.Phase.DISCONNECTING;
@@ -274,6 +285,12 @@ public final class RootView extends JPanel {
     Rectangle homeGroupHeaderBoundsForTest(String id) { Rectangle r = homeGroupHeaderBounds.get(id); return r == null ? null : new Rectangle(r); }
     Rectangle homeProfileRowBoundsForTest(String id) { Rectangle r = homeProfileRowBounds.get(id); return r == null ? null : new Rectangle(r); }
     Rectangle homeAutoRowBoundsForTest() { return homeAutoRowBounds.width > 0 ? new Rectangle(homeAutoRowBounds) : null; }
+    Rectangle logHeaderButtonBoundsForTest(int index) {
+        if (index < 0 || index >= logsHeaderButtonBounds.length) return null;
+        Rectangle r = logsHeaderButtonBounds[index];
+        return r.width > 0 ? new Rectangle(r) : null;
+    }
+    int logRenderBuildsForTest() { return logRenderBuilds; }
     boolean hasHotspotForTest(Rectangle r) {
         for (Hotspot h : hotspots) if (h.bounds.equals(r)) return true;
         return false;
@@ -510,7 +527,8 @@ public final class RootView extends JPanel {
         g.setPaint(new GradientPaint(0, 0, Theme.SIDEBAR_TOP, 0, h, Theme.SIDEBAR_BOTTOM));
         g.fillRect(0, 0, SIDEBAR_W, h);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(SIDEBAR_W - 1, 0, SIDEBAR_W - 1, h);
-        if (icon != null) Ui.drawImage(g, icon, 22, 26, 46, 46);
+        // Center the mark on the Artisha Connect wordmark; it used to sit visibly below the title.
+        if (icon != null) Ui.drawImage(g, icon, 22, 13, 46, 46);
         Ui.text(g, "Artisha", 78, 24, Theme.extrabold(18), Theme.TEXT_PRIMARY);
         float aw = Ui.width(g, "Artisha", Theme.extrabold(18));
         Ui.text(g, " Connect", 78 + aw, 24, Theme.extrabold(18), Theme.ACCENT_SECONDARY);
@@ -636,7 +654,7 @@ public final class RootView extends JPanel {
     }
 
     /** ONLINE pill is right-aligned to the content edge and placed below the window controls. */
-    private static final int STATUS_PILL_TOP = WIN_GROUP_TOP + WIN_GROUP_H + 8;
+    private static final int STATUS_PILL_TOP = WIN_GROUP_TOP + WIN_GROUP_H + 18;
     private int statusPillX(Graphics2D g) {
         return getWidth() - RIGHT_MARGIN - (Ui.width(g, headerStatusLabel(), Theme.semibold(10.5f)) + 40);
     }
@@ -1150,20 +1168,17 @@ public final class RootView extends JPanel {
         int textX = x + 54; int rightReserve = 122;
         Ui.text(g, Ui.elide(g, title, Theme.semibold(13.2f), w - 54 - rightReserve), textX, y + 8, Theme.semibold(13.2f), Theme.TEXT_PRIMARY);
         Ui.text(g, Ui.elide(g, sub, Theme.regular(10.1f), w - 54 - rightReserve), textX, y + 29, Theme.regular(10.1f), Theme.TEXT_TERTIARY);
-        if (auto) {
-            int tw = Ui.pill(g, "AUTO", x + w - 110, y + h / 2f, Theme.semibold(9), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.18f));
-            Integer best = bestLatency();
-            if (best != null) Ui.text(g, best + " мс", x + w - 110 + tw + 8, y + h / 2f - 7, Theme.semibold(10.2f), Theme.CONNECTED);
-        } else {
-            Integer ms = latency.get(p.id);
-            if (ms != null) {
-                String text = ms + " мс";
-                int tw = Ui.width(g, text, Theme.semibold(10.4f)) + 18;
-                Ui.fillRound(g, x + w - tw - 42, y + (h - 24) / 2f, tw, 24, 12, Theme.alpha(Theme.CONNECTED, 0.12f));
-                Ui.textRight(g, text, x + w - 42 - 9, y + (h - 19) / 2f, Theme.semibold(10.4f), Theme.CONNECTED);
-            }
-        }
+        Integer ms = auto ? bestLatency() : latency.get(p.id);
+        if (ms != null) paintLatencyPill(g, x + w, y, h, ms);
         Ui.checkbox(g, x + w - 25, y + h / 2f, selected, Theme.ACCENT, Theme.OUTLINE);
+    }
+
+    /** One latency style for AUTO and regular profiles: centered green pill before the radio. */
+    private void paintLatencyPill(Graphics2D g, int right, int y, int h, int ms) {
+        String text = ms + " мс";
+        int tw = Ui.width(g, text, Theme.semibold(10.4f)) + 18;
+        Ui.fillRound(g, right - tw - 42, y + (h - 24) / 2f, tw, 24, 12, Theme.alpha(Theme.CONNECTED, 0.12f));
+        Ui.textRight(g, text, right - 42 - 9, y + (h - 19) / 2f, Theme.semibold(10.4f), Theme.CONNECTED);
     }
 
     private Integer bestLatency() {
@@ -1702,7 +1717,7 @@ public final class RootView extends JPanel {
         Ui.fillRound(g, x, y, cw, procH, 24, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, procH, 24, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "АКТИВНЫЕ ПРОЦЕССЫ · " + snapshot.size(), x + 2, y);
-        int refreshW = 102, refreshX = x + cw - 18 - refreshW - 12; int refreshY = y + 5;
+        int refreshW = 102, refreshX = x + cw - 18 - refreshW; int refreshY = y + 5;
         Ui.fillRound(g, refreshX, refreshY, refreshW, 28, 11, isHover(refreshX, refreshY, refreshW, 28) ? Theme.SURFACE_HIGH : Theme.alpha(Theme.SURFACE_HIGH, 0.6f));
         Ui.icon(g, "refresh", refreshX + 10, refreshY + 7, 14, Theme.ACCENT_SECONDARY, 1.7f);
         Ui.text(g, processesScanning ? "Сканирую…" : "Обновить", refreshX + 29, refreshY + 8, Theme.semibold(10), Theme.ACCENT_SECONDARY);
@@ -1896,7 +1911,7 @@ public final class RootView extends JPanel {
         String zState = engine.zapretGuard().isPaused()
             ? "Zapret сейчас на паузе — процессы и сетевые настройки сохранены до отключения"
             : "Остановит Zapret перед подключением; после выключения вернёт процессы и настройки сети";
-        Ui.text(g, zState, x + 20, ry + 12, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        Ui.text(g, zState, x + 20, ry - 8, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
         ry += 30;
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, ry - 4, x + cw - 18, ry - 4);
         paintToggleRow(g, x + 18, ry, cw - 36, "Avalonia-версия", "Данная версия находится в пре-бета режиме. Тестировать на свой страх и риск", Experimental.isAvaloniaEnabled(), true, this::toggleExperimentalAvalonia);
@@ -2163,7 +2178,7 @@ public final class RootView extends JPanel {
         Ui.text(g, subtitle, MAIN_X + 49, 70, Theme.regular(11.7f), Theme.TEXT_SECONDARY);
     }
 
-    private void paintSmallHeaderButton(Graphics2D g, String label, int right, int y, Runnable action) {
+    private Rectangle paintSmallHeaderButton(Graphics2D g, String label, int right, int y, Runnable action) {
         Font f = Theme.semibold(10.2f);
         int bw = Ui.width(g, label, f) + 26; int bx = right - bw;
         boolean hover = isHover(bx, y, bw, 30);
@@ -2171,20 +2186,63 @@ public final class RootView extends JPanel {
         Ui.strokeRound(g, bx, y, bw, 30, 12, Theme.OUTLINE_SOFT, 1f);
         Ui.textCentered(g, label, bx + bw / 2f, y + 8, f, Theme.TEXT_SECONDARY);
         addHotspot(bx, y, bw, 30, action);
+        return new Rectangle(bx, y, bw, 30);
+    }
+
+    private static final class LogRenderBlock {
+        final String time;
+        final List<String> lines;
+        final int level;
+        LogRenderBlock(String time, List<String> lines, int level) {
+            this.time = time; this.lines = lines; this.level = level;
+        }
+    }
+
+    /** Reflows the journal only when its contents or available width actually changed. */
+    private void ensureLogRenderLayout(Graphics2D g, List<Store.LogEntry> logs, int cw) {
+        int size = logs.size();
+        long firstTs = 0L, lastTs = 0L;
+        String lastMessage = "";
+        if (size > 0) {
+            Store.LogEntry first = logs.get(0), last = logs.get(size - 1);
+            firstTs = first.timestamp; lastTs = last.timestamp; lastMessage = last.message;
+        }
+        if (logRenderWidth == cw && logRenderSize == size && logRenderFirstTs == firstTs
+                && logRenderLastTs == lastTs && logRenderLastMessage.equals(lastMessage)) return;
+        logRenderBlocks.clear();
+        int total = 0;
+        SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm:ss", Locale.US);
+        for (int i = size - 1; i >= 0; i--) {
+            Store.LogEntry e = logs.get(i);
+            String time = timeFmt.format(new java.util.Date(e.timestamp));
+            List<String> lines = new ArrayList<>(Ui.wrap(g, CoreService.redact(e.message), Theme.mono(10.8f), Math.max(60, cw - 120)));
+            if (lines.isEmpty()) lines.add("");
+            logRenderBlocks.add(new LogRenderBlock(time, lines, e.level));
+            total += lines.size() * 17 + 6;
+        }
+        logRenderWidth = cw; logRenderSize = size; logRenderFirstTs = firstTs; logRenderLastTs = lastTs;
+        logRenderLastMessage = lastMessage; logRenderTotalHeight = total; logRenderBuilds++;
     }
 
     private void paintLogs(Graphics2D g) {
         int w = getWidth(), h = getHeight();
         paintSubHeader(g, "Журнал подключений", "События sing-box, системного прокси и приложения");
-        paintSmallHeaderButton(g, "Очистить", w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - 80, 38, () -> { store.logs.clear(); repaint(); });
-        paintSmallHeaderButton(g, "Отправить", w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - 252, 38, () -> {
-            toast("Отправляю журнал разработчику…", false);
-            Thread t = new Thread(() -> { boolean ok = TelemetryService.sendNow(store, engine, true); SwingUtilities.invokeLater(() -> toast(ok ? "Журнал отправлен разработчику" : "Не удалось отправить журнал — нужен интернет", !ok)); }, "artisha-log-send"); t.setDaemon(true); t.start();
-        });
-        paintSmallHeaderButton(g, "Скопировать", w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE - 166, 38, () -> {
+        // Right-align three independent buttons with a real gap; the previous fixed offsets
+        // overlapped «Отправить» and «Скопировать» because label widths differ.
+        int anchor = w - RIGHT_MARGIN - WINDOW_CONTROLS_SPACE;
+        Font hbFont = Theme.semibold(10.2f);
+        int clearW = Ui.width(g, "Очистить", hbFont) + 26;
+        int copyW = Ui.width(g, "Скопировать", hbFont) + 26;
+        final int BUTTON_GAP = 10;
+        logsHeaderButtonBounds[0] = paintSmallHeaderButton(g, "Очистить", anchor, 38, () -> { store.logs.clear(); repaint(); });
+        logsHeaderButtonBounds[1] = paintSmallHeaderButton(g, "Скопировать", anchor - clearW - BUTTON_GAP, 38, () -> {
             StringBuilder b = new StringBuilder();
             for (Store.LogEntry e : store.snapshotLogs()) b.append(new SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(e.timestamp))).append("  ").append(e.message).append("\n");
             copyToClipboard(b.toString()); toast("Журнал скопирован", false);
+        });
+        logsHeaderButtonBounds[2] = paintSmallHeaderButton(g, "Отправить", anchor - clearW - BUTTON_GAP - copyW - BUTTON_GAP, 38, () -> {
+            toast("Отправляю журнал разработчику…", false);
+            Thread t = new Thread(() -> { boolean ok = TelemetryService.sendNow(store, engine, true); SwingUtilities.invokeLater(() -> toast(ok ? "Журнал отправлен разработчику" : "Не удалось отправить журнал — нужен интернет", !ok)); }, "artisha-log-send"); t.setDaemon(true); t.start();
         });
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.LOGS, 0);
@@ -2196,26 +2254,27 @@ public final class RootView extends JPanel {
             Ui.textCentered(g, "Подключитесь к серверу или импортируйте подписку — события появятся здесь.", x + cw / 2f, 218, Theme.regular(11.5f), Theme.TEXT_TERTIARY);
             return;
         }
+        ensureLogRenderLayout(g, logs, cw);
         int y = 128 - sc;
         int lineH = 17;
-        // Newest at the top so that the most relevant events are visible without scrolling.
-        for (int i = logs.size() - 1; i >= 0; i--) {
-            Store.LogEntry e = logs.get(i);
-            Color lvl = e.level >= 3 ? Theme.DANGER : e.level == 2 ? Theme.WARNING : Theme.ACCENT_SECONDARY;
-            String time = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new java.util.Date(e.timestamp));
-            if (y + lineH > 112 && y < h - RIGHT_MARGIN) {
-                Ui.text(g, time, x + 20, y, Theme.mono(10.5f), Theme.TEXT_TERTIARY);
+        int bottom = h - RIGHT_MARGIN;
+        // Newest at the top; layout and redaction are cached, and rows outside the viewport are skipped.
+        for (LogRenderBlock block : logRenderBlocks) {
+            int blockH = block.lines.size() * lineH + 6;
+            if (y + blockH < 112) { y += blockH; continue; }
+            if (y >= bottom) break;
+            Color lvl = block.level >= 3 ? Theme.DANGER : block.level == 2 ? Theme.WARNING : Theme.ACCENT_SECONDARY;
+            if (y + lineH > 112 && y < bottom) {
+                Ui.text(g, block.time, x + 20, y, Theme.mono(10.5f), Theme.TEXT_TERTIARY);
                 g.setColor(lvl); g.fill(new Ellipse2D.Float(x + 82, y + 6, 5, 5));
             }
-            List<String> lines = Ui.wrap(g, CoreService.redact(e.message), Theme.mono(10.8f), cw - 120);
-            if (lines.isEmpty()) lines.add("");
-            for (String line : lines) {
-                if (y + lineH > 112 && y < h - RIGHT_MARGIN) Ui.text(g, line, x + 96, y, Theme.mono(10.8f), e.level >= 3 ? Theme.alpha(Theme.DANGER, 0.92f) : Theme.TEXT_SECONDARY);
+            for (String line : block.lines) {
+                if (y + lineH > 112 && y < bottom) Ui.text(g, line, x + 96, y, Theme.mono(10.8f), block.level >= 3 ? Theme.alpha(Theme.DANGER, 0.92f) : Theme.TEXT_SECONDARY);
                 y += lineH;
             }
             y += 6;
         }
-        maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN - 10));
+        maxPageScroll = Math.max(0, (128 + logRenderTotalHeight) - (bottom - 10));
         scrolls.put(Page.LOGS, clamp(sc, 0, maxPageScroll));
     }
 

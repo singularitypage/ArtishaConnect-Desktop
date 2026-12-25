@@ -458,6 +458,9 @@ public final class SelfTest {
             check(!animView.needsAnimationFrame(t0), "Connected pulse does not repaint an off-screen hero");
             animStore.data.settings.newYearTheme = true;
             check(animView.needsAnimationFrame(t0), "Enabled snowfall requests 60 fps frames on any page");
+            animView.setPage(RootView.Page.LOGS);
+            check(!animView.needsAnimationFrame(t0), "Journal page stays out of the 60 fps snow repaint loop");
+            animView.setPage(RootView.Page.MORE);
             animStore.data.settings.newYearTheme = false;
             long toastAt = System.currentTimeMillis();
             animView.toast("Проверка", false);
@@ -465,6 +468,26 @@ public final class SelfTest {
             check(!animView.needsAnimationFrame(toastAt + 4000), "Static toast hold does not waste animation frames");
             check(animView.needsAnimationFrame(toastAt + 4400), "Toast fade-out requests animation frames");
             check(!animView.needsAnimationFrame(toastAt + 4600), "Expired toast requests no more animation frames");
+
+            Store journalStore = new Store(tmp.resolve("journal-layout"));
+            journalStore.data = Screenshots.demoData();
+            RootView journalView = new RootView(journalStore, new Engine(journalStore), false);
+            journalView.setPage(RootView.Page.LOGS);
+            journalView.setSize(1240, 860);
+            for (int i = 0; i < 80; i++) journalStore.addLog(1, "Событие журнала " + i + " · длинное описание для проверки кэширования строк и быстрой прокрутки");
+            paintView(journalView);
+            Rectangle clearLog = journalView.logHeaderButtonBoundsForTest(0);
+            Rectangle copyLog = journalView.logHeaderButtonBoundsForTest(1);
+            Rectangle sendLog = journalView.logHeaderButtonBoundsForTest(2);
+            check(clearLog != null && copyLog != null && sendLog != null
+                    && clearLog.y == copyLog.y && copyLog.y == sendLog.y
+                    && sendLog.x + sendLog.width + 10 <= copyLog.x
+                    && copyLog.x + copyLog.width + 10 <= clearLog.x,
+                    "Journal buttons are aligned and separated by a visible gap");
+            int buildsBefore = journalView.logRenderBuildsForTest();
+            paintView(journalView);
+            check(buildsBefore == 1 && journalView.logRenderBuildsForTest() == buildsBefore,
+                    "Journal caches wrapped/redacted rows between paints");
 
             // Offscreen rendering smoke test for every page
             Path shots = tmp.resolve("shots");
