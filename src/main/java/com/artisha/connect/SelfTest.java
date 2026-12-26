@@ -111,7 +111,8 @@ public final class SelfTest {
             Process vmessCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", vmessFile.toString()).redirectErrorStream(true).start();
             String vmessOut = new String(vmessCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             check(vmessCheck.waitFor() == 0, "sing-box accepts VMess XUDP TUN config" + (vmessOut.isEmpty() ? "" : ": " + vmessOut));
-            check(Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll")), "Wintun driver bundled beside sing-box.exe");
+            if (Platform.isWindows()) check(Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll")), "Wintun driver bundled beside sing-box.exe");
+            else check(Files.isExecutable(CoreService.singBoxExe()), "Linux sing-box binary is bundled and executable");
             settings.processRules.clear();
 
             // Import + persistence roundtrip
@@ -237,7 +238,8 @@ public final class SelfTest {
 
             MemoryMonitor.Snapshot mem = MemoryMonitor.sample();
             check(mem.totalBytes > 0 && mem.appUsedBytes > 0 && mem.freeBytes >= 0, "MemoryMonitor returns real RAM values");
-            check(Files.isRegularFile(CoreService.resource("bin").resolve("ArtishaMemProbe.exe")), "Task Manager memory probe helper is bundled");
+            if (Platform.isWindows()) check(Files.isRegularFile(CoreService.resource("bin").resolve("ArtishaMemProbe.exe")), "Task Manager memory probe helper is bundled");
+            else check(mem.taskManagerSample && mem.processCount >= 1, "Linux /proc memory sampler reports process-tree RSS");
 
             // HOME subscription groups: row model, collapse rules and titles for local/untitled subs.
             Models.AppData groupedData = new Models.AppData();

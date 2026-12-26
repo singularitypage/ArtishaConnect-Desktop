@@ -31,7 +31,7 @@ public final class DesktopApp {
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
         Theme.installDarkUiDefaults();
         Engine engine = new Engine(store);
-        final JFrame frame = new JFrame("Artisha Connect — Windows · Beta");
+        final JFrame frame = new JFrame("Artisha Connect — " + Platform.name() + " · Beta");
         // The window is fully custom-painted: Artisha's own minimize/maximize/close controls
         // replace the native Windows caption bar.
         frame.setUndecorated(true);

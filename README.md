@@ -1,6 +1,15 @@
-# Artisha Connect для Windows — 1.1.0 Beta
+# Artisha Connect для Windows и Linux — 1.1.0 Beta
 
-Полноценный десктопный клиент Artisha Connect (Beta) в едином Fluent/Discord-дизайне Artisha: Manrope, голубые акценты, стеклянные карточки, живое кольцо подключения, зимние снежинки. Написан на Java 17 Swing без сторонних библиотек; внутри — **ArtishaCore 1.0.0** через JNI и **тот же sing-box 1.14.10**. В 1.1.0-beta добавлены автозапуск с Windows, сворачивание окна в трей, последовательное переключение профилей без ошибки занятого порта и параллельный пинг серверов. В 1.0.28-beta источник конфига и безопасная подпись подписки перенесены в общий Rust-модуль `insights`.
+Полноценный десктопный клиент Artisha Connect (Beta) для Windows и Linux в едином Fluent/Discord-дизайне Artisha: Manrope, голубые акценты, стеклянные карточки, живое кольцо подключения, зимние снежинки. Написан на Java 17 Swing без сторонних библиотек; внутри — **ArtishaCore 1.0.0** через JNI и **тот же sing-box 1.14.10**. В 1.1.0-beta добавлены Linux-порт, автозапуск, сворачивание окна в трей, последовательное переключение профилей без ошибки занятого порта и параллельный пинг серверов.
+
+## Linux (v1.1.0-beta, x86_64)
+
+- **Скачать:** `ArtishaConnect-Linux-1.1.0-beta-x86_64.AppImage` (рекомендуется), `ArtishaConnect-Linux-1.1.0-beta-x86_64.tar.gz` или `artisha-connect_1.1.0-1_amd64.deb` для Debian/Ubuntu — всё лежит в [релизе v1.1.0-beta](https://github.com/singularitypage/ArtishaConnect-Desktop/releases/tag/v1.1.0-beta). AppImage: `chmod +x` и запуск. Если в системе нет FUSE 2: `APPIMAGE_EXTRACT_AND_RUN=1 ./ArtishaConnect-Linux-1.1.0-beta-x86_64.AppImage`. В tar.gz: `./Artisha Connect/bin/Artisha Connect`.
+- **Внутри:** Temurin JRE 17, нативная `libartisha_core.so` (ArtishaCore 1.0.0, собрана с базой glibc 2.14), статический `sing-box 1.14.10` (musl), те же rule-set и подписки. Интерфейс, локации, ping, журнал, трей и About — как в Windows-версии; подписи показывают `DESKTOP · LINUX`.
+- **Системный прокси Linux:** GNOME (`gsettings`) и KDE (`~/.config/kioslaverc`) включаются автоматически с резервной копией и восстановлением. В других WM приложение всё равно подключится и даст локальный HTTP/SOCKS5 `127.0.0.1:2080`; укажите его вручную в настройках приложений. TUN-режим Linux работает через sing-box TUN при запуске от root (`sudo`), Wintun и Zapret-интеграция — только Windows.
+- **Автозапуск:** «Ещё → Система → Автозапуск с Linux» создаёт `~/.config/autostart/artisha-connect.desktop` с флагом `--autostart`; данные — `~/.config/ArtishaConnect` и `~/.local/share/ArtishaConnect` (XDG).
+- **Обновления:** приложение читает `linux-latest.json`, проверяет SHA-256 и после перезапуска заменяет текущий AppImage (если он запущен как AppImage).
+- **Проверка:** Linux SelfTest 126/126 на Ubuntu 24.04, включая ArtishaCore JNI и конфиги sing-box; AppImage и tar.gz проверены запуском с `--version` и `--self-test`.
 
 ## Автозапуск, трей и быстрый пинг (v1.1.0-beta)
 

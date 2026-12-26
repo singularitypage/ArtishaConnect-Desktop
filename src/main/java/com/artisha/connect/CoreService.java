@@ -27,7 +27,7 @@ public final class CoreService {
         if (loaded) return true;
         try {
             home = detectHome();
-            Path dll = home.resolve("native").resolve("artisha_core.dll");
+        Path dll = home.resolve("native").resolve(Platform.isWindows() ? "artisha_core.dll" : "libartisha_core.so");
             if (!Files.isRegularFile(dll)) throw new IllegalStateException("Не найден Rust-модуль: " + dll);
             System.load(dll.toAbsolutePath().toString());
             // Force a JNI call to make sure all symbols resolve.
@@ -67,7 +67,7 @@ public final class CoreService {
 
     public static Path resource(String relative) { return home().resolve(relative); }
     public static Path rulesDir() { return resource("rules"); }
-    public static Path singBoxExe() { return resource("bin").resolve("sing-box.exe"); }
+    public static Path singBoxExe() { return resource("bin").resolve(Platform.isWindows() ? "sing-box.exe" : "sing-box"); }
     public static String singBoxVersion() { return "1.14.10"; }
     public static String rustVersion() {
         if (init() && loaded) {

@@ -59,7 +59,7 @@ public final class MemoryMonitor {
             }
         } catch (Throwable ignored) {}
         long used = Math.max(0L, total - free);
-        ProcessMemory pm = queryWindowsProcessMemory();
+        ProcessMemory pm = Platform.isWindows() ? queryWindowsProcessMemory() : queryLinuxProcessMemory();
         long workingSet = pm == null ? jvm : pm.workingSet;
         long privateBytes = pm == null ? jvm : pm.privateBytes;
         int count = pm == null ? 1 : pm.count;
@@ -113,5 +113,35 @@ public final class MemoryMonitor {
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    /** Linux /proc equivalent: RSS of this JVM, bundled sing-box and the launcher shell. */
+    private static ProcessMemory queryLinuxProcessMemory() {
+        try {
+            Set<Long> pids = new LinkedHashSet<>();
+            long self = ProcessHandle.current().pid(); pids.add(self);
+            try { ProcessHandle.current().descendants().forEach(h -> pids.add(h.pid())); } catch (Throwable ignored) {}
+            try {
+                ProcessHandle parent = ProcessHandle.current().parent().orElse(null);
+                if (parent != null && parent.info().command().orElse("").toLowerCase(Locale.ROOT).contains("artisha")) pids.add(parent.pid());
+            } catch (Throwable ignored) {}
+            long rssKb = 0; int count = 0;
+            for (Long pid : pids) {
+                Path status = java.nio.file.Paths.get("/proc", String.valueOf(pid), "status");
+                try {
+                    for (String line : java.nio.file.Files.readAllLines(status, StandardCharsets.UTF_8)) {
+                        if (line.startsWith("VmRSS:")) {
+                            String[] parts = line.trim().split("\\s+");
+                            if (parts.length >= 2) { rssKb += Long.parseLong(parts[1]); count++; }
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (count == 0 || rssKb <= 0) return null;
+            ProcessMemory pm = new ProcessMemory();
+            pm.workingSet = rssKb * 1024L; pm.privateBytes = pm.workingSet; pm.count = count;
+            return pm;
+        } catch (Throwable ignored) { return null; }
     }
 }

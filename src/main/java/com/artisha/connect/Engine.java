@@ -139,6 +139,13 @@ public final class Engine {
 
     /** True when the current process has an elevated Windows token. */
     public static boolean isElevated() {
+        if (Platform.isLinux()) {
+            try {
+                Process p = new ProcessBuilder("id", "-u").redirectErrorStream(true).start();
+                String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+                return p.waitFor(3, TimeUnit.SECONDS) && p.exitValue() == 0 && "0".equals(out);
+            } catch (Exception ignored) { return false; }
+        }
         // `net session` needs the LanmanServer service and returns exit code 2 even for an elevated
         // administrator on some Windows Home/optimized installs. That made TUN mode (needed for
         // Discord screen share/voice UDP and QUIC sites) unreachable. whoami /groups always reports
@@ -187,8 +194,10 @@ public final class Engine {
                     throw new IllegalStateException("Локальный порт " + busyPort + " уже занят. Закройте другой VPN/прокси (например, Throne) или повторите через пару секунд.");
                 }
                 boolean tun = "TUN".equalsIgnoreCase(store.data.settings.connectionMode);
-                if (tun && !isElevated()) throw new IllegalStateException("TUN-режим требует прав администратора. Запустите Artisha Connect от имени администратора или выберите «Системный прокси» в разделе «Защита».");
-                if (tun && !Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll"))) throw new IllegalStateException("Не найден wintun.dll рядом с sing-box.exe");
+                if (tun && !isElevated()) throw new IllegalStateException(Platform.isWindows()
+                        ? "TUN-режим требует прав администратора. Запустите Artisha Connect от имени администратора или выберите «Системный прокси» в разделе «Защита»."
+                        : "TUN-режим требует прав root. Запустите Artisha Connect через sudo или выберите «Системный прокси» в разделе «Защита».");
+                if (Platform.isWindows() && tun && !Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll"))) throw new IllegalStateException("Не найден wintun.dll рядом с sing-box.exe");
                 activeMode = tun ? "TUN" : "PROXY";
                 String config = tun
                     ? CoreService.buildTunConfig(selected, store.data.allProfiles(), store.data.settings, clashPort)
@@ -197,7 +206,7 @@ public final class Engine {
                 Files.createDirectories(cfg.getParent());
                 Files.writeString(cfg, config, StandardCharsets.UTF_8);
                 store.addLog(1, "Соединение: " + selected.name + " · " + selected.type + " · " + selected.server + ":" + selected.port);
-                store.addLog(1, "Конфигурация собрана Rust-ядром; режим " + (tun ? "TUN (Wintun) · весь трафик через VPN-адаптер" : "системный прокси → 127.0.0.1:" + mixedPort));
+                store.addLog(1, "Конфигурация собрана ArtishaCore; режим " + (tun ? (Platform.isWindows() ? "TUN (Wintun)" : "TUN") + " · весь трафик через VPN-адаптер" : "системный прокси → 127.0.0.1:" + mixedPort));
 
                 Process check = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", cfg.toString())
                     .redirectErrorStream(true).start();
@@ -235,8 +244,10 @@ public final class Engine {
                     Thread.sleep(150);
                 }
                 if (!ready) throw new IllegalStateException("sing-box не открыл " + (tun ? "TUN-интерфейс (Clash API)" : "локальный прокси") + " за 12 секунд: " + lastLines());
-                if (!tun && !SystemProxy.enable(mixedPort, backupFile, s -> store.addLog(1, s))) {
-                    throw new IllegalStateException("Не удалось включить системный прокси Windows");
+                if (!tun) {
+                    boolean proxyOk = SystemProxy.enable(mixedPort, backupFile, s -> store.addLog(1, s));
+                    if (!proxyOk && Platform.isWindows()) throw new IllegalStateException("Не удалось включить системный прокси Windows");
+                    if (!proxyOk) store.addLog(2, "Системный прокси не настроен автоматически; локальный прокси работает на 127.0.0.1:" + mixedPort);
                 }
                 downloadTotal = 0; uploadTotal = 0; downloadBytesPerSec = 0; uploadBytesPerSec = 0;
                 connectedProfileId = selected.id;

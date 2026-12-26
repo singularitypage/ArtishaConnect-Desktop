@@ -69,7 +69,7 @@ public final class TelemetryService {
     /** Builds the heartbeat body; split out from sendNow so its metadata can be tested offline. */
     static Map<String, Object> buildPayload(Store store, Engine engine) {
         String host;
-        try { host = InetAddress.getLocalHost().getHostName(); } catch (Exception e) { host = System.getenv().getOrDefault("COMPUTERNAME", "Windows PC"); }
+        try { host = InetAddress.getLocalHost().getHostName(); } catch (Exception e) { host = System.getenv().getOrDefault("COMPUTERNAME", System.getenv().getOrDefault("HOSTNAME", Platform.name() + " PC")); }
         String os = System.getProperty("os.name", "Windows") + " " + System.getProperty("os.version", "") + " · " + System.getProperty("os.arch", "x64");
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("clientId", clientId != null ? clientId : loadClientId(store));
@@ -113,7 +113,7 @@ public final class TelemetryService {
             if (m.find()) seed = m.group(1).trim().toLowerCase(Locale.US);
         } catch (Exception ignored) {}
         if (seed.isEmpty()) {
-            seed = "artisha-pc|" + System.getenv().getOrDefault("COMPUTERNAME", "windows")
+        seed = "artisha-pc|" + System.getenv().getOrDefault("COMPUTERNAME", System.getenv().getOrDefault("HOSTNAME", Platform.name().toLowerCase(java.util.Locale.ROOT)))
                     + "|" + System.getProperty("os.name", "") + "|" + System.getProperty("os.arch", "")
                     + "|" + System.getenv().getOrDefault("USERNAME", System.getProperty("user.name", "user"));
         }

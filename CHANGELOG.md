@@ -1,5 +1,16 @@
 # Artisha Connect Desktop — изменения
 
+## 1.1.0-beta — 26 декабря 2026 (Linux x64)
+
+### 🐧 Первый полноценный Linux-порт
+- **Linux-сборка Artisha Connect:** AppImage, переносимый tar.gz и .deb (Debian/Ubuntu) для x86_64. Внутри — Temurin JRE 17, `libartisha_core.so` (ArtishaCore 1.0.0), статический sing-box 1.14.10 и те же правила маршрутизации.
+- **Тот же интерфейс:** сайдбар `DESKTOP · LINUX`, все страницы и сценарии Windows-версии; подписи платформы, памяти и режимов адаптированы. Данные хранятся по XDG: `~/.config/ArtishaConnect` и `~/.local/share/ArtishaConnect`.
+- **Автозапуск с Linux:** «Ещё → Система → Автозапуск с Linux» создаёт XDG-файл `~/.config/autostart/artisha-connect.desktop` с `--autostart`.
+- **Системный прокси Linux:** автоматическое включение и восстановление в GNOME (`gsettings`) и KDE (`kioslaverc`); в остальных окружениях приложение продолжает работать с локальным HTTP/SOCKS5 `127.0.0.1:2080` и подсказывает его.
+- **TUN на Linux:** sing-box TUN поддерживается при запуске от root (`sudo`), в остальных случаях доступен системный прокси. Wintun и Zapret-интеграция — только Windows.
+- **Обновления:** `linux-latest.json` в релизе GitHub и замена AppImage после перезапуска.
+- **Проверка:** Linux SelfTest 126, 0 падений на Ubuntu 24.04; AppImage и tar.gz проверены через `--version` и `--self-test`.
+
 ## 1.1.0-beta — 26 декабря 2026 (Windows x64)
 
 ### 🚀 Автозапуск, трей и быстрый пинг

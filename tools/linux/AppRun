@@ -1,0 +1,3 @@
+#!/bin/sh
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+exec "$HERE/usr/lib/artisha-connect/bin/Artisha Connect" "$@"

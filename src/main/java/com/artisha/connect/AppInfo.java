@@ -14,4 +14,6 @@ public final class AppInfo {
     public static final String REPO = "singularitypage/ArtishaConnect-Desktop";
     public static final String RELEASES_PAGE = "https://github.com/" + REPO + "/releases";
     public static final String UPDATE_MANIFEST_URL = "https://github.com/" + REPO + "/releases/latest/download/latest.json";
+    public static final String LINUX_MANIFEST_URL = "https://github.com/" + REPO + "/releases/latest/download/linux-latest.json";
+    public static String updateManifestUrl() { return Platform.isLinux() ? LINUX_MANIFEST_URL : UPDATE_MANIFEST_URL; }
 }

@@ -38,6 +38,7 @@ public final class ZapretGuard {
 
     /** Called from Engine constructor: after a crash put Zapret/network settings back. */
     public synchronized void recoverStale() {
+        if (!Platform.isWindows()) return;
         if (!Files.isRegularFile(stateFile)) return;
         store.addLog(2, "Найден незавершённый режим паузы Zapret — возвращаю его после прошлого запуска");
         restore();
@@ -48,6 +49,7 @@ public final class ZapretGuard {
      * Throws when a running service/process cannot be stopped so Engine can show the reason.
      */
     public synchronized boolean suspendForVpn() {
+        if (!Platform.isWindows()) return false;
         if (isPaused()) return true;
         List<Map<String, Object>> services = queryServices();
         List<Map<String, Object>> processes = queryProcesses();
@@ -151,6 +153,7 @@ public final class ZapretGuard {
 
     /** Returns the suspended Zapret services/processes and the original network registry state. */
     public synchronized boolean restore() {
+        if (!Platform.isWindows()) return true;
         if (!Files.isRegularFile(stateFile)) return true;
         Map<String, Object> state;
         try { state = Json.object(Json.parse(Files.readString(stateFile, StandardCharsets.UTF_8))); }

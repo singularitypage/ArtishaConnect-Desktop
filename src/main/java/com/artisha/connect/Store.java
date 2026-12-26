@@ -36,10 +36,7 @@ public final class Store {
         String prop = System.getProperty("artisha.dataDir", "").trim();
         Path dir;
         if (!prop.isEmpty()) dir = Paths.get(prop);
-        else {
-            String appData = System.getenv("APPDATA");
-            dir = (appData == null || appData.isEmpty() ? Paths.get(System.getProperty("user.home"), "AppData", "Roaming") : Paths.get(appData)).resolve("ArtishaConnect");
-        }
+        else dir = Platform.dataDir();
         if (prop.isEmpty() && !isWritable(dir)) {
             // Sandboxed or restricted environments may forbid %APPDATA%; stay portable instead of failing to save.
             try { dir = CoreService.home().getParent().resolve("data"); } catch (Exception ignored) {}

@@ -540,7 +540,7 @@ public final class RootView extends JPanel {
         float topBetaX = 78 + titleW - topBetaW;
         Ui.pill(g, "Beta", topBetaX, 62, Theme.bold(10), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.15f));
         betaBadgeBounds.setBounds(Math.round(topBetaX), 48, Math.round(topBetaW), 28);
-        Ui.text(g, "DESKTOP  ·  WINDOWS", 78, 75, Theme.semibold(8.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "DESKTOP  ·  " + Platform.name().toUpperCase(Locale.ROOT), 78, 75, Theme.semibold(8.5f), Theme.TEXT_TERTIARY);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, 94, SIDEBAR_W - 22, 94);
         Ui.text(g, "НАВИГАЦИЯ", 26, 111, Theme.semibold(9), Theme.TEXT_TERTIARY);
 
@@ -576,7 +576,8 @@ public final class RootView extends JPanel {
         lastSidebarStateTitle = stTitle;
         Ui.text(g, Ui.elide(g, stTitle, Theme.bold(13), 174), 46, 469, Theme.bold(13), Theme.TEXT_PRIMARY);
         Ui.text(g, Ui.elide(g, stSub, Theme.regular(10.5f), 170), 30, 496, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
-        Ui.text(g, ph == Engine.Phase.CONNECTED ? (engine.activeMode().equals("TUN") ? "TUN (VPN) · WINTUN" : "SYSTEM PROXY · 127.0.0.1:2080") : "РЕЖИМ: " + ("TUN".equals(store.data.settings.connectionMode) ? "TUN (WINTUN)" : "СИСТЕМНЫЙ ПРОКСИ"), 30, 520, Theme.semibold(8.2f), Theme.TEXT_TERTIARY);
+        String tunBadge = Platform.isWindows() ? "TUN (WINTUN)" : "TUN (VPN)";
+        Ui.text(g, ph == Engine.Phase.CONNECTED ? (engine.activeMode().equals("TUN") ? tunBadge : "SYSTEM PROXY · 127.0.0.1:2080") : "РЕЖИМ: " + ("TUN".equals(store.data.settings.connectionMode) ? tunBadge : "СИСТЕМНЫЙ ПРОКСИ"), 30, 520, Theme.semibold(8.2f), Theme.TEXT_TERTIARY);
         addHotspot(16, 460, 204, 88, () -> setPage(ph == Engine.Phase.ERROR ? Page.LOGS : Page.HOME));
 
         Ui.text(g, "ДВИЖОК", 26, 573, Theme.semibold(9), Theme.TEXT_TERTIARY);
@@ -586,8 +587,8 @@ public final class RootView extends JPanel {
         Ui.text(g, "ArtishaCore 1.0.0", 43, 604, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
         Ui.text(g, "ArtishaCore 1.0.0 · JNI", 30, 628, Theme.regular(10), Theme.TEXT_TERTIARY);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(30, 651, 204, 651);
-        Ui.text(g, "sing-box 1.14.10 · Wintun", 30, 663, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
-        Ui.text(g, "Windows x64 · Java 17", 30, 679, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "sing-box 1.14.10" + (Platform.isWindows() ? " · Wintun" : ""), 30, 663, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+        Ui.text(g, Platform.name() + " x64 · Java 17", 30, 679, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
 
         int bottom = h - 76;
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, bottom - 16, SIDEBAR_W - 22, bottom - 16);
@@ -926,7 +927,7 @@ public final class RootView extends JPanel {
         Ui.text(g, "ОЗУ", x + 41, y + 12, Theme.semibold(9.4f), Theme.TEXT_TERTIARY);
         MemoryMonitor.Snapshot m = memory;
         Ui.text(g, m == null ? "…" : formatBytes(m.appUsedBytes), x + w - 18 - Ui.width(g, m == null ? "…" : formatBytes(m.appUsedBytes), Theme.bold(20)), y + 9, Theme.bold(20), Theme.TEXT_PRIMARY);
-        String memSub = m == null ? "Чтение памяти Windows…"
+        String memSub = m == null ? "Чтение памяти…"
                 : m.taskManagerSample ? (m.processCount > 1 ? "Artisha Connect + движок · как в Диспетчере задач" : "Artisha Connect · как в Диспетчере задач")
                 : "JVM heap + non-heap";
         Ui.text(g, memSub, x + 18, y + 37, Theme.regular(9.6f), Theme.TEXT_TERTIARY);
@@ -942,7 +943,7 @@ public final class RootView extends JPanel {
         paintCardBase(g, x, y, w, h, 22);
         Ui.text(g, "РЕЖИМ ПОДКЛЮЧЕНИЯ", x + 18, y + 13, Theme.semibold(9.2f), Theme.TEXT_TERTIARY);
         Ui.icon(g, "globe", x + 18, y + 39, 22, Theme.ACCENT_SECONDARY, 1.7f);
-        Ui.text(g, "Системный прокси Windows", x + 48, y + 37, Theme.bold(13.2f), Theme.TEXT_PRIMARY);
+        Ui.text(g, Platform.isWindows() ? "Системный прокси Windows" : "Системный прокси", x + 48, y + 37, Theme.bold(13.2f), Theme.TEXT_PRIMARY);
         Ui.text(g, "127.0.0.1:2080 · HTTP + SOCKS5", x + 18, y + 71, Theme.medium(10.5f), Theme.TEXT_SECONDARY);
         Ui.text(g, "Браузеры и приложения, использующие системный прокси", x + 18, y + 92, Theme.regular(9.4f), Theme.TEXT_TERTIARY);
     }
@@ -1546,14 +1547,14 @@ public final class RootView extends JPanel {
         Ui.strokeRound(g, x, cy, cw, 284, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ПОДКЛЮЧЕНИЕ", x + 2, cy);
         Ui.text(g, "Режим подключения", x + 18, cy + 38, Theme.bold(15), Theme.TEXT_PRIMARY);
-        Ui.text(g, "TUN — весь трафик ПК (TCP + UDP): Discord screen share, игры, QUIC. Системный прокси — только приложения, использующие прокси Windows.", x + 18, cy + 64, Theme.regular(10.2f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "TUN — весь трафик ПК (TCP + UDP): Discord screen share, игры, QUIC. Системный прокси — только приложения, использующие системный прокси.", x + 18, cy + 64, Theme.regular(10.2f), Theme.TEXT_SECONDARY);
         int modeW = 204, modeY = cy + 90;
         for (int i = 0; i < 2; i++) {
             boolean active = (i == 0 && !"TUN".equals(s.connectionMode)) || (i == 1 && "TUN".equals(s.connectionMode));
             int bx = x + 18 + i * (modeW + 8);
             Ui.fillRound(g, bx, modeY, modeW, 38, 13, active ? Theme.alpha(Theme.ACCENT, 0.22f) : Theme.SURFACE_ELEVATED);
             Ui.strokeRound(g, bx, modeY, modeW, 38, 13, active ? Theme.alpha(Theme.ACCENT_SECONDARY, 0.55f) : Theme.OUTLINE_SOFT, 1f);
-            String label = i == 0 ? "Системный прокси" : "TUN (VPN) · Wintun";
+            String label = i == 0 ? "Системный прокси" : (Platform.isWindows() ? "TUN (VPN) · Wintun" : "TUN (VPN)");
             Ui.icon(g, i == 0 ? "globe" : "shield", bx + 12, modeY + 10, 17, active ? Theme.ACCENT_SECONDARY : Theme.TEXT_SECONDARY, 1.7f);
             Ui.text(g, label, bx + 36, modeY + 11, active ? Theme.bold(11.4f) : Theme.medium(11.4f), active ? Theme.TEXT_PRIMARY : Theme.TEXT_SECONDARY);
             final String mode = i == 0 ? "PROXY" : "TUN";
@@ -1568,17 +1569,17 @@ public final class RootView extends JPanel {
         Ui.strokeRound(g, x, sy, cw, 162, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "СИСТЕМА", x + 2, sy);
         Ui.text(g, "Режим подключения", x + 18, sy + 40, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
-        Ui.textRight(g, "TUN".equals(s.connectionMode) ? "TUN (VPN) · Wintun" : "Системный прокси Windows", x + cw - 18, sy + 40, Theme.medium(12), Theme.ACCENT_SECONDARY);
+        Ui.textRight(g, "TUN".equals(s.connectionMode) ? (Platform.isWindows() ? "TUN (VPN) · Wintun" : "TUN (VPN)") : (Platform.isWindows() ? "Системный прокси Windows" : "Системный прокси"), x + cw - 18, sy + 40, Theme.medium(12), Theme.ACCENT_SECONDARY);
         Ui.text(g, "Драйвер / права", x + 18, sy + 67, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
-        Ui.textRight(g, Engine.isElevated() ? "Wintun · администратор" : "Wintun · нужен запуск от администратора", x + cw - 18, sy + 67, Theme.medium(12), Engine.isElevated() ? Theme.CONNECTED : Theme.WARNING);
+        Ui.textRight(g, Platform.isWindows() ? (Engine.isElevated() ? "Wintun · администратор" : "Wintun · нужен запуск от администратора") : (Engine.isElevated() ? "TUN · root" : "TUN · нужен запуск через sudo"), x + cw - 18, sy + 67, Theme.medium(12), Engine.isElevated() ? Theme.CONNECTED : Theme.WARNING);
         Ui.text(g, "DNS через прокси", x + 18, sy + 94, Theme.semibold(12.5f), Theme.TEXT_PRIMARY);
         Ui.textRight(g, "DoH 1.1.1.1 · bootstrap напрямую", x + cw - 18, sy + 94, Theme.medium(12), Theme.TEXT_SECONDARY);
-        Ui.text(g, "Kill switch в Beta не реализован. TUN направляет через туннель весь трафик, включая игры и службы; для него нужны права администратора.", x + 18, sy + 116, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
-        Ui.text(g, "Системный прокси работает без них, но только для приложений, использующих прокси Windows.", x + 18, sy + 132, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "Kill switch в Beta не реализован. TUN направляет через туннель весь трафик, включая игры и службы; для него нужны права администратора (root).", x + 18, sy + 116, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "Системный прокси работает без них, но только для приложений, использующих системный прокси.", x + 18, sy + 132, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
 
         int py = sy + 178;
         paintCardBase(g, x, py, cw, 72, 22);
-        paintLinkRow(g, x + 10, py + 10, cw - 20, 52, "apps", "Правила процессов", "Выбрать активные приложения или добавить exe вручную · напрямую / по маршруту", "Настроить", () -> setPage(Page.PROCESSES));
+        paintLinkRow(g, x + 10, py + 10, cw - 20, 52, "apps", "Правила процессов", "Выбрать активные приложения или добавить процесс вручную · напрямую / по маршруту", "Настроить", () -> setPage(Page.PROCESSES));
 
         int bottom = py + 72 + 20;
         maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
@@ -1590,6 +1591,10 @@ public final class RootView extends JPanel {
         if (mode == null) return;
         if (mode.equalsIgnoreCase(store.data.settings.connectionMode)) return;
         if ("TUN".equals(mode) && !Engine.isElevated()) {
+            if (!Platform.isWindows()) {
+                toast("TUN-режим требует прав root. Запустите Artisha Connect через sudo и выберите TUN заново.", true);
+                return;
+            }
             int ans = javax.swing.JOptionPane.showConfirmDialog(this,
                 "TUN-режим направляет весь трафик компьютера через VPN-адаптер Wintun и требует прав администратора.\n\nПерезапустить Artisha Connect от имени администратора?",
                 "Artisha Connect · TUN-режим", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
@@ -1610,7 +1615,7 @@ public final class RootView extends JPanel {
         }
         store.data.settings.connectionMode = "TUN".equals(mode) ? "TUN" : "PROXY";
         afterRoutingChange();
-        toast("Режим подключения: " + ("TUN".equals(mode) ? "TUN (VPN) через Wintun" : "системный прокси Windows"), false);
+        toast("Режим подключения: " + ("TUN".equals(mode) ? (Platform.isWindows() ? "TUN (VPN) через Wintun" : "TUN (VPN)") : "системный прокси"), false);
     }
 
     private boolean relaunchElevated() {
@@ -1643,7 +1648,9 @@ public final class RootView extends JPanel {
                         if (cmd.isEmpty()) return;
                         int slash = Math.max(cmd.lastIndexOf('\\'), cmd.lastIndexOf('/'));
                         String name = (slash >= 0 ? cmd.substring(slash + 1) : cmd).trim().toLowerCase(Locale.ROOT);
-                        if (name.endsWith(".exe") && !name.equals("artisha connect.exe") && !name.equals("java.exe") && !name.equals("javaw.exe")) names.add(name);
+                        if (Platform.isWindows()) {
+                            if (name.endsWith(".exe") && !name.equals("artisha connect.exe") && !name.equals("java.exe") && !name.equals("javaw.exe")) names.add(name);
+                        } else if (!name.isEmpty() && !name.equals("java") && !name.equals("sing-box") && !name.startsWith("artishaconnect")) names.add(name);
                     } catch (Exception ignored) {}
                 });
             } catch (Exception ignored) {}
@@ -1663,16 +1670,17 @@ public final class RootView extends JPanel {
         int slash = name.lastIndexOf('/');
         if (slash >= 0) name = name.substring(slash + 1);
         if (name.isEmpty()) return "";
-        if (!name.endsWith(".exe")) name = name + ".exe";
+        if (Platform.isWindows() && !name.endsWith(".exe")) name = name + ".exe";
         return name;
     }
 
     private void manualAddProcess() {
+        String sample = Platform.isWindows() ? "roblox.exe" : "firefox";
         String raw = (String) javax.swing.JOptionPane.showInputDialog(this,
-            "Имя процесса (например, roblox.exe):", "Artisha Connect · Добавить процесс", javax.swing.JOptionPane.QUESTION_MESSAGE, null, null, "roblox.exe");
+            "Имя процесса (например, " + sample + "):", "Artisha Connect · Добавить процесс", javax.swing.JOptionPane.QUESTION_MESSAGE, null, null, sample);
         if (raw == null) return;
         String name = normalizeProcessName(raw);
-        if (name.isEmpty() || name.length() < 5) { toast("Введите имя exe, например roblox.exe", true); return; }
+        if (name.isEmpty() || (Platform.isWindows() && name.length() < 5)) { toast("Введите имя процесса, например " + sample, true); return; }
         String[] options = {"По маршруту", "Напрямую", "Отмена"};
         int choice = javax.swing.JOptionPane.showOptionDialog(this,
             "Как пускать " + name + "?",
@@ -1828,15 +1836,15 @@ public final class RootView extends JPanel {
         paintSectionLabel(g, "СИСТЕМА", x + 2, y);
         boolean autoStartReady = AutoStart.isSupported();
         boolean autoStartOn = autoStartReady && store.data.settings.autoStart;
-        paintToggleRow(g, x + 18, y + 36, cw - 36, "Автозапуск с Windows",
-                autoStartReady ? "Запускать Artisha Connect при входе в систему свёрнутым в трей" : "Доступно в установленной версии для Windows",
+        paintToggleRow(g, x + 18, y + 36, cw - 36, "Автозапуск с " + Platform.name(),
+                autoStartReady ? "Запускать Artisha Connect при входе в систему свёрнутым в трей" : "Доступно в установленной версии для " + Platform.name(),
                 autoStartOn, autoStartReady, () -> {
                     boolean enable = !store.data.settings.autoStart;
                     if (AutoStart.setEnabled(enable)) {
                         store.data.settings.autoStart = enable;
                         store.save();
-                        store.addLog(1, enable ? "Автозапуск с Windows включён" : "Автозапуск с Windows выключен");
-                        toast(enable ? "Автозапуск включён — приложение стартует в трее" : "Автозапуск с Windows выключен", false);
+                        store.addLog(1, enable ? "Автозапуск с " + Platform.name() + " включён" : "Автозапуск с " + Platform.name() + " выключен");
+                        toast(enable ? "Автозапуск включён — приложение стартует в трее" : "Автозапуск выключен", false);
                     } else {
                         toast("Не удалось изменить автозапуск: " + AutoStart.lastError(), true);
                     }
@@ -1862,7 +1870,7 @@ public final class RootView extends JPanel {
 
         int uy = cy + 162;
         int bottom = paintUpdateCard(g, x, uy, cw);
-        Ui.text(g, "Artisha Connect для Windows · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 25.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "Artisha Connect для " + Platform.name() + " · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 26.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
         bottom += 24;
         maxPageScroll = Math.max(0, (bottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.MORE, clamp(sc, 0, maxPageScroll));
@@ -1936,7 +1944,7 @@ public final class RootView extends JPanel {
             toast(store.data.settings.showPacketLoss ? "Отображение пакетов разрыва включено" : "Отображение пакетов разрыва выключено", false);
         });
         ry += 62;
-        paintToggleRow(g, x + 18, ry, cw - 36, "Показывать ОЗУ на главном экране", "Реальное потребление процесса из Windows (как в Диспетчере задач) · обновление каждые 2 секунды", s.showMemoryUsage, true, () -> { store.data.settings.showMemoryUsage = !s.showMemoryUsage; store.save(); repaint(); });
+        paintToggleRow(g, x + 18, ry, cw - 36, "Показывать ОЗУ на главном экране", "Реальное потребление процесса (как в системном мониторе) · обновление каждые 2 секунды", s.showMemoryUsage, true, () -> { store.data.settings.showMemoryUsage = !s.showMemoryUsage; store.save(); repaint(); });
         ry += 62;
         paintToggleRow(g, x + 18, ry, cw - 36, "Пинг без VPN", "Показывать задержку серверов сразу при запуске, даже если VPN ещё выключен · обновление каждые 15 секунд", s.pingWithoutVpn, true, () -> {
             store.data.settings.pingWithoutVpn = !store.data.settings.pingWithoutVpn; store.save();
@@ -1945,7 +1953,7 @@ public final class RootView extends JPanel {
             repaint(); toast(store.data.settings.pingWithoutVpn ? "Пинг без VPN включён" : "Пинг без VPN выключен", false);
         });
         ry += 62;
-        paintToggleRow(g, x + 18, ry, cw - 36, "Пауза Zapret на время использования Artisha Connect", "Останавливает winws / GoodbyeDPI, временно сбрасывает прокси и DNS-кеш; выключение возвращает Zapret и отключает VPN", s.pauseZapret, true, () -> {
+        paintToggleRow(g, x + 18, ry, cw - 36, "Пауза Zapret на время использования Artisha Connect", Platform.isWindows() ? "Останавливает winws / GoodbyeDPI, временно сбрасывает прокси и DNS-кеш; выключение возвращает Zapret и отключает VPN" : "Интеграция Zapret доступна только в Windows", Platform.isWindows() && s.pauseZapret, Platform.isWindows(), () -> {
             if (!store.data.settings.pauseZapret) {
                 if (store.data.selectedProfile() == null) { toast("Сначала выберите сервер для подключения", true); return; }
                 store.data.settings.pauseZapret = true; store.save(); repaint();
@@ -1958,9 +1966,9 @@ public final class RootView extends JPanel {
             }
         });
         ry += 58;
-        String zState = engine.zapretGuard().isPaused()
+        String zState = !Platform.isWindows() ? "На Linux Zapret не требуется: приложение использует локальный системный прокси Artisha." : (engine.zapretGuard().isPaused()
             ? "Zapret сейчас на паузе — процессы и сетевые настройки сохранены до отключения"
-            : "Остановит Zapret перед подключением; после выключения вернёт процессы и настройки сети";
+            : "Остановит Zapret перед подключением; после выключения вернёт процессы и настройки сети");
         Ui.text(g, zState, x + 20, ry - 8, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
         ry += 30;
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, ry - 4, x + cw - 18, ry - 4);
@@ -2010,10 +2018,12 @@ public final class RootView extends JPanel {
         }
         Ui.text(g, "Пакеты разрыва считаются по результатам последней проверки доступности серверов (кнопка «Пинг»).", x + 4, y + 2, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
         y += 40;
-        paintSectionLabel(g, "УДАЛЕНИЕ ПРИЛОЖЕНИЯ", x + 2, y);
-        y += 24;
-        paintLinkRow(g, x, y, cw, 64, "trash", "Удалить Artisha Connect полностью", "Удалить приложение, профили, настройки, журнал и все следы из AppData и реестра", "Удалить", this::confirmUninstallApplication);
-        y += 84;
+        if (Platform.isWindows()) {
+            paintSectionLabel(g, "УДАЛЕНИЕ ПРИЛОЖЕНИЯ", x + 2, y);
+            y += 24;
+            paintLinkRow(g, x, y, cw, 64, "trash", "Удалить Artisha Connect полностью", "Удалить приложение, профили, настройки, журнал и все следы из AppData и реестра", "Удалить", this::confirmUninstallApplication);
+            y += 84;
+        }
         maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.EXPERIMENTS, clamp(sc, 0, maxPageScroll));
     }
@@ -2201,14 +2211,14 @@ public final class RootView extends JPanel {
 
     private void copyDiagnostics() {
         Models.Profile selected = store.data.selectedProfile();
-        String text = "Artisha Connect для Windows " + VERSION + "\n" +
+        String text = "Artisha Connect для " + Platform.name() + " " + VERSION + "\n" +
             "Rust: " + CoreService.rustVersion() + "\n" +
             "sing-box: " + CoreService.singBoxVersion() + "\n" +
             "Состояние: " + engine.phase() + (engine.error() == null ? "" : " · " + engine.error()) + "\n" +
             "Профилей: " + store.data.allProfiles().size() + "\n" +
             "Выбрано: " + (selected == null ? "—" : selected.name + " · " + selected.type + " · " + selected.server + ":" + selected.port) + "\n" +
             "Маршрутизация: " + store.data.settings.routingMode + " · autoSelect=" + store.data.settings.autoSelectServer + " · bypassRu=" + store.data.settings.bypassRu + " · blockAds=" + store.data.settings.blockAds + "\n" +
-            "Режим: системный прокси Windows 127.0.0.1:2080\n";
+            "Режим: " + SystemProxy.describeMode(2080) + "\n";
         copyToClipboard(CoreService.redact(text));
         toast("Диагностика скопирована в буфер обмена", false);
     }
@@ -2380,7 +2390,7 @@ public final class RootView extends JPanel {
 
     private void paintAbout(Graphics2D g) {
         int w = getWidth(), h = getHeight();
-        paintSubHeader(g, "О приложении", "Artisha Connect для Windows · " + AppInfo.VERSION_NAME + " · Beta");
+        paintSubHeader(g, "О приложении", "Artisha Connect для " + Platform.name() + " · " + AppInfo.VERSION_NAME + " · Beta");
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.ABOUT, 0);
         int y = 112 - sc;
@@ -2391,7 +2401,7 @@ public final class RootView extends JPanel {
         Ui.strokeRound(g, x, y, cw, 176, 26, Theme.OUTLINE_SOFT, 1f);
         if (icon != null) Ui.drawImage(g, icon, x + 26, y + 26, 86, 86);
         Ui.text(g, "Artisha Connect", x + 132, y + 34, Theme.extrabold(27), Theme.TEXT_PRIMARY);
-        Ui.text(g, "Ваш сервер. Ваш VPN. · " + AppInfo.VERSION_NAME + " · Windows x64 · Beta", x + 133, y + 76, Theme.regular(11.6f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "Ваш сервер. Ваш VPN. · " + AppInfo.VERSION_NAME + " · " + Platform.name() + " x64 · Beta", x + 133, y + 76, Theme.regular(11.6f), Theme.TEXT_SECONDARY);
         int px = x + 133 + Ui.pill(g, "Beta", x + 133, y + 116, Theme.semibold(9.4f), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.16f)) + 8;
         px += Ui.pill(g, "Java 17 · Swing", px, y + 116, Theme.semibold(9.4f), Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH) + 8;
         px += Ui.pill(g, "ArtishaCore 1.0.0", px, y + 116, Theme.semibold(9.4f), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.17f)) + 8;
@@ -2399,9 +2409,9 @@ public final class RootView extends JPanel {
         y += 194;
 
         // ArtishaCore spotlight.
-        String coreIntro = "Пока Java Swing рисует интерфейс, а sing-box держит туннель, ArtishaCore берёт на себя самое хрупкое: разбор подписок и форматов, сборку конфигурации, DNS и маршрутизацию, проверку обновлений и защиту секретов. Один и тот же Rust-код работает на Windows и Android — быстро, строго и предсказуемо.";
+        String coreIntro = "Пока Java Swing рисует интерфейс, а sing-box держит туннель, ArtishaCore берёт на себя самое хрупкое: разбор подписок и форматов, сборку конфигурации, DNS и маршрутизацию, проверку обновлений и защиту секретов. Один и тот же Rust-код работает на Windows, Linux и Android — быстро, строго и предсказуемо.";
         String[][] corePoints = {
-            {"Один мозг — две платформы", "Windows и Android используют один и тот же Rust-код через JNI. Одинаковые правила, одинаковые исправления, никаких расхождений между версиями."},
+            {"Один мозг — все платформы", "Windows, Linux и Android используют один и тот же Rust-код через JNI. Одинаковые правила, одинаковые исправления, никаких расхождений между версиями."},
             {"Скорость Rust без сборщика мусора", "Разбор подписок, сборка sing-box-конфига и проверка метаданных выполняются нативным кодом. Меньше аллокаций и задержек — больше ресурсов интерфейсу и VPN."},
             {"Безопасность по умолчанию", "Rust проверяет работу с памятью ещё на этапе компиляции. Строгие парсеры, SHA-256 для обновлений, редакция паролей, ключей и токенов, безопасное извлечение хоста из URL."},
             {"Умеет больше, чем кажется", "VLESS/Reality, Hysteria2, TUIC, VMess, Trojan, Shadowsocks, AnyTLS, sing-box/Xray JSON, WireGuard и share-ссылки. DNS и DoH, правила по доменам и IP, URLTest, OTA-манифест и subscription metadata."},
@@ -2442,9 +2452,9 @@ public final class RootView extends JPanel {
         // Technology stack.
         String[][] rows = {
             {"Интерфейс", "Java 17 · Swing · собственный дизайн Artisha Connect · шрифт Manrope (OFL) · тёмная и светлая темы"},
-            {"VPN-ядро", "sing-box 1.14.10 (libbox, Go) · GPL-3.0 · mixed HTTP/SOCKS5 · системный прокси Windows"},
+            {"VPN-ядро", "sing-box 1.14.10 (libbox, Go) · GPL-3.0 · mixed HTTP/SOCKS5 · системный прокси ОС"},
             {"Логика", "ArtishaCore 1.0.0 · Rust + JNI · подписки, конфиги, DNS, маршрутизация, OTA, SHA-256, редакция логов, insights"},
-            {"Платформа", "Windows x64 · Java 17 · нативный artisha_core.dll через JNI · трей и обновление через установщик EXE"},
+            {"Платформа", Platform.isWindows() ? "Windows x64 · Java 17 · нативный artisha_core.dll через JNI · трей и обновление через установщик EXE" : "Linux x86_64 · Java 17 · нативный libartisha_core.so через JNI · трей, AppImage, tar.gz и OTA"},
             {"Данные", "хранятся локально: " + store.dataDir}
         };
         int stackLabelW = 106;
@@ -2477,7 +2487,7 @@ public final class RootView extends JPanel {
         y += stackH + 24;
 
         // Desktop capabilities.
-        String features = "Системный прокси Windows · sing-box mixed HTTP/SOCKS5 · подписки и импорт файлов/share-ссылок · Rust-парсер sing-box/Xray JSON и WireGuard .conf · авто-выбор сервера · умная/глобальная маршрутизация, обход РФ и блокировка рекламы · пинг серверов · журнал · монитор ОЗУ · трей. В этой версии нет TUN-режима и kill switch — см. «Защита».";
+        String features = "Системный прокси ОС · sing-box mixed HTTP/SOCKS5 · подписки и импорт файлов/share-ссылок · ArtishaCore-парсер sing-box/Xray JSON и WireGuard .conf · авто-выбор сервера · умная/глобальная маршрутизация, обход РФ и блокировка рекламы · пинг серверов · журнал · монитор ОЗУ · трей. TUN-режим требует прав администратора/root; kill switch в Beta не реализован — см. «Защита».";
         List<String> featureLines = Ui.wrap(g, features, Theme.regular(11f), cw - 2 * pad);
         int featureH = 44 + featureLines.size() * 18 + 14;
         Ui.fillRound(g, x, y, cw, featureH, 26, Theme.SURFACE);
@@ -2492,7 +2502,7 @@ public final class RootView extends JPanel {
 
         // Honest telemetry and privacy disclosure.
         String privacyTitle = "Без рекламных SDK и сторонних трекеров";
-        String privacyBody = "Для диагностики приложение раз в 15 секунд отправляет на официальный сервер Artisha короткий heartbeat: версию приложения, Windows и модель устройства, технический идентификатор, IP (его определяет сервер), состояние VPN, выбранный профиль и протокол, источник и название/хост подписки. От URL подписки передаётся только SHA-256 — сам адрес, логины и ключи не отправляются. Приблизительное местоположение вычисляется сервером по IP.";
+        String privacyBody = "Для диагностики приложение раз в 15 секунд отправляет на официальный сервер Artisha короткий heartbeat: версию приложения, ОС и модель устройства, технический идентификатор, IP (его определяет сервер), состояние VPN, выбранный профиль и протокол, источник и название/хост подписки. От URL подписки передаётся только SHA-256 — сам адрес, логины и ключи не отправляются. Приблизительное местоположение вычисляется сервером по IP.";
         String privacyJournal = "Журнал подключений хранится локально до 3 дней и уходит разработчику только по кнопке «Отправить лог». Рекламы и передачи данных третьим лицам нет.";
         Font privacyFont = Theme.regular(10.8f);
         List<String> p1 = Ui.wrap(g, privacyBody, privacyFont, cw - 2 * pad);
@@ -2516,11 +2526,11 @@ public final class RootView extends JPanel {
 
         // System information and licenses.
         String[][] sysRows = {
-            {"Приложение", AppInfo.VERSION_NAME + " (" + AppInfo.VERSION_CODE + ") · Windows x64 · Beta"},
+            {"Приложение", AppInfo.VERSION_NAME + " (" + AppInfo.VERSION_CODE + ") · " + Platform.name() + " x64 · Beta"},
             {"VPN-ядро", "sing-box 1.14.10 · libbox (Go) · GPL-3.0"},
             {"Rust-ядро", "ArtishaCore 1.0.0 · Rust · JNI · GPL-3.0"},
             {"Интерфейс", "Java 17 · Swing · собственный дизайн Artisha Connect · Manrope (OFL)"},
-            {"Обновления", "OTA · " + AppInfo.REPO + " · установщик EXE"}
+            {"Обновления", "OTA · " + AppInfo.REPO + (Platform.isWindows() ? " · установщик EXE" : " · AppImage / tar.gz")}
         };
         String licenseNote = "Artisha Connect — самостоятельный проект, не форк Hiddify или Throne. Artisha Connect, ArtishaCore и sing-box распространяются под GNU GPL v3.0. Полный текст лицензии и NOTICE — в папке приложения.";
         Font sysFont = Theme.regular(10.8f);

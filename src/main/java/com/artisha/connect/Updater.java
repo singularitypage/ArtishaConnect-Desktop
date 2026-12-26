@@ -7,7 +7,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -41,7 +43,7 @@ public final class Updater {
         this.manifestUrl = manifestUrl;
     }
 
-    public Updater(Store store) { this(store, AppInfo.UPDATE_MANIFEST_URL); }
+    public Updater(Store store) { this(store, AppInfo.updateManifestUrl()); }
 
     public void addListener(Runnable listener) { listeners.add(listener); }
     public void removeListener(Runnable listener) { listeners.remove(listener); }
@@ -70,7 +72,7 @@ public final class Updater {
             this.manualCheck = manual;
             phase = Phase.CHECKING; error = null; fire();
             try {
-                String source = Experimental.isAvaloniaEnabled() ? Experimental.AVALONIA_MANIFEST_URL : manifestUrl;
+                String source = Platform.isWindows() && Experimental.isAvaloniaEnabled() ? Experimental.AVALONIA_MANIFEST_URL : manifestUrl;
                 String body = httpText(source, 256 * 1024);
                 Manifest m = parseManifest(body);
                 if (m.versionCode > AppInfo.VERSION_CODE) {
@@ -111,7 +113,7 @@ public final class Updater {
     private void downloadNow(Manifest m) {
         try {
             Path dir = store.dataDir.resolve("updates"); Files.createDirectories(dir);
-            Path target = dir.resolve("ArtishaConnect-Setup-" + m.versionName + ".exe");
+            Path target = downloadTarget(dir, m);
             Path part = target.resolveSibling(target.getFileName() + ".part");
             Files.deleteIfExists(part);
             HttpURLConnection c = openHttps(m.installerUrl, "application/octet-stream");
@@ -144,7 +146,7 @@ public final class Updater {
             installerFile = target; phase = Phase.READY_TO_INSTALL;
             if (store != null) store.addLog(1, "Обновление ПК скачано и проверено: " + target.getFileName());
         } catch (Exception e) {
-            try { Files.deleteIfExists(store.dataDir.resolve("updates").resolve("ArtishaConnect-Setup-" + m.versionName + ".exe.part")); } catch (Exception ignored) {}
+            try { Files.deleteIfExists(downloadTarget(store.dataDir.resolve("updates"), m).resolveSibling(downloadTarget(store.dataDir.resolve("updates"), m).getFileName() + ".part")); } catch (Exception ignored) {}
             error = e.getMessage() == null ? e.toString() : e.getMessage();
             phase = Phase.ERROR;
             if (store != null) store.addLog(3, "Загрузка обновления ПК не удалась: " + error);
@@ -155,6 +157,7 @@ public final class Updater {
     public boolean launchInstaller() {
         Path file = installerFile;
         if (phase != Phase.READY_TO_INSTALL || file == null || !Files.isRegularFile(file)) return false;
+        if (Platform.isLinux()) return launchLinuxInstaller(file);
         try {
             // Hand the restart over to the installer before the app exits. In /autoupdate mode the
             // installer waits for this PID, then stops any leftover app/sing-box processes from the
@@ -170,6 +173,37 @@ public final class Updater {
         }
         catch (Exception e) { error = "Не удалось запустить установщик: " + e.getMessage(); phase = Phase.ERROR; fire(); return false; }
     }
+
+    private static Path downloadTarget(Path dir, Manifest m) {
+        return dir.resolve(Platform.isWindows()
+                ? "ArtishaConnect-Setup-" + m.versionName + ".exe"
+                : "ArtishaConnect-Linux-" + m.versionName + ".AppImage");
+    }
+
+    /** Replaces the running AppImage after this process exits, or launches the downloaded AppImage. */
+    private boolean launchLinuxInstaller(Path file) {
+        try {
+            if (!file.toFile().setExecutable(true, false)) throw new IllegalStateException("Не удалось сделать AppImage исполняемым");
+            String appImage = System.getenv("APPIMAGE");
+            Path current = appImage == null || appImage.trim().isEmpty() ? null : Paths.get(appImage).toAbsolutePath().normalize();
+            if (current != null && Files.isRegularFile(current) && Files.isWritable(current)) {
+                Path script = file.resolveSibling("artisha-self-update.sh");
+                String body = "#!/bin/sh\n"
+                        + "while kill -0 " + ProcessHandle.current().pid() + " 2>/dev/null; do sleep 0.2; done\n"
+                        + "cp '" + shQuote(file.toAbsolutePath().toString()) + "' '" + shQuote(current.toString()) + "' && chmod +x '" + shQuote(current.toString()) + "'\n"
+                        + "exec '" + shQuote(current.toString()) + "'\n";
+                Files.writeString(script, body, StandardCharsets.UTF_8);
+                if (!script.toFile().setExecutable(true, false)) throw new IllegalStateException("Не удалось подготовить скрипт обновления");
+                new ProcessBuilder("/bin/sh", script.toString()).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            } else {
+                new ProcessBuilder(file.toAbsolutePath().toString()).redirectOutput(ProcessBuilder.Redirect.DISCARD).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+            }
+            if (store != null) store.addLog(1, "Запущено обновление Linux; Artisha Connect перезапустится после замены AppImage");
+            return true;
+        } catch (Exception e) { error = "Не удалось запустить обновление: " + e.getMessage(); phase = Phase.ERROR; fire(); return false; }
+    }
+
+    private static String shQuote(String s) { return s.replace("'", "'\"'\"'"); }
 
     public static Manifest parseManifest(String raw) {
         Map<String, Object> root;
@@ -202,7 +236,7 @@ public final class Updater {
     private static HttpURLConnection openHttps(String url, String accept) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setInstanceFollowRedirects(true); c.setConnectTimeout(15000); c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent", "ArtishaConnectDesktop/" + AppInfo.VERSION_NAME + " (Windows)");
+        c.setRequestProperty("User-Agent", "ArtishaConnectDesktop/" + AppInfo.VERSION_NAME + " (" + Platform.name() + ")");
         c.setRequestProperty("Accept", accept); c.setRequestProperty("Cache-Control", "no-cache");
         int code = c.getResponseCode();
         if (code < 200 || code > 299) { c.disconnect(); throw new IllegalStateException("Сервер обновлений ответил HTTP " + code); }
