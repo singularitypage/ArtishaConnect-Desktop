@@ -134,6 +134,8 @@ public final class RootView extends JPanel {
     public interface JFrameHost {
         void openImport();
         void exit();
+        /** Closing the window hides it to the tray; only the explicit Quit action exits. */
+        default void hideToTray() { exit(); }
     }
 
     private static final class Hotspot { final Rectangle bounds; final Runnable action; Hotspot(Rectangle b, Runnable a) { bounds = b; action = a; } }
@@ -457,7 +459,7 @@ public final class RootView extends JPanel {
         if (f != null) f.setExtendedState(f.getExtendedState() | Frame.ICONIFIED);
     }
     private void closeWindowFromChrome() {
-        if (host != null) host.exit();
+        if (host != null) host.hideToTray();
         else { JFrame f = windowFrame(); if (f != null) f.dispose(); }
     }
 
@@ -581,8 +583,8 @@ public final class RootView extends JPanel {
         Ui.fillRound(g, 16, 594, 204, 108, 18, Theme.SURFACE);
         Ui.strokeRound(g, 16, 594, 204, 108, 18, Theme.OUTLINE_SOFT, 1f);
         g.setColor(CoreService.init() ? Theme.CONNECTED : Theme.DANGER); g.fill(new Ellipse2D.Float(30, 612, 6, 6));
-        Ui.text(g, "Rust core 0.3.0", 43, 604, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
-        Ui.text(g, "JNI · artisha-core-rs", 30, 628, Theme.regular(10), Theme.TEXT_TERTIARY);
+        Ui.text(g, "ArtishaCore 1.0.0", 43, 604, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
+        Ui.text(g, "ArtishaCore 1.0.0 · JNI", 30, 628, Theme.regular(10), Theme.TEXT_TERTIARY);
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(30, 651, 204, 651);
         Ui.text(g, "sing-box 1.14.10 · Wintun", 30, 663, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
         Ui.text(g, "Windows x64 · Java 17", 30, 679, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
@@ -949,7 +951,7 @@ public final class RootView extends JPanel {
         paintCardBase(g, x, y, w, h, 22);
         Ui.text(g, "ДВИЖОК", x + 18, y + 13, Theme.semibold(9.2f), Theme.TEXT_TERTIARY);
         g.setColor(Theme.CONNECTED); g.fill(new Ellipse2D.Float(x + 19, y + 38, 7, 7));
-        Ui.text(g, "Rust core 0.3.0 · sing-box 1.14.10", x + 34, y + 32, Theme.semibold(11.4f), Theme.TEXT_PRIMARY);
+        Ui.text(g, "ArtishaCore 1.0.0 · sing-box 1.14.10", x + 34, y + 32, Theme.semibold(11.4f), Theme.TEXT_PRIMARY);
         String route = "GLOBAL".equals(store.data.settings.routingMode) ? "Все через прокси" : (store.data.settings.bypassRu ? "Умная · РФ напрямую" : "Умная");
         if (h >= 112) {
             Ui.text(g, route + (store.data.settings.blockAds ? " · без рекламы" : ""), x + 18, y + 58, Theme.regular(10.4f), Theme.TEXT_SECONDARY);
@@ -1230,20 +1232,34 @@ public final class RootView extends JPanel {
         if (!quiet) toast("Проверяю задержку " + profiles.size() + " серверов…", false);
         packetProbeTotal = profiles.size(); packetProbeFailed = 0;
         Thread t = new Thread(() -> {
+            List<Models.Profile> snapshot = new ArrayList<>(profiles);
+            int threads = Math.min(16, Math.max(1, snapshot.size()));
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
+                Thread worker = new Thread(r, "artisha-ping-worker"); worker.setDaemon(true); return worker;
+            });
             try {
-                for (Models.Profile p : profiles) {
+                List<java.util.concurrent.Future<?>> tasks = new ArrayList<>();
+                for (Models.Profile p : snapshot) {
                     if (!store.data.settings.pingWithoutVpn) break;
-                    if (store.data.findProfile(p.id) == null) continue;
-                    Engine.Phase ph = engine.phase();
-                    if (ph == Engine.Phase.CONNECTING || ph == Engine.Phase.CONNECTED || ph == Engine.Phase.DISCONNECTING) break;
-                    String host = p.server; int port = p.port;
-                    long started = System.nanoTime();
-                    try (Socket s = new Socket()) { s.connect(new java.net.InetSocketAddress(host, port), 1600); latency.put(p.id, (int) Math.max(1, (System.nanoTime() - started) / 1_000_000)); }
-                    catch (Exception e) { latency.remove(p.id); packetProbeFailed++; }
-                    SwingUtilities.invokeLater(this::repaint);
+                    tasks.add(pool.submit(() -> {
+                        if (!store.data.settings.pingWithoutVpn || store.data.findProfile(p.id) == null) return;
+                        Engine.Phase ph = engine.phase();
+                        if (ph == Engine.Phase.CONNECTING || ph == Engine.Phase.CONNECTED || ph == Engine.Phase.DISCONNECTING) return;
+                        String host = p.server; int port = p.port;
+                        long started = System.nanoTime();
+                        try (Socket s = new Socket()) {
+                            s.connect(new java.net.InetSocketAddress(host, port), 1300);
+                            latency.put(p.id, (int) Math.max(1, (System.nanoTime() - started) / 1_000_000));
+                        } catch (Exception e) {
+                            latency.remove(p.id);
+                            synchronized (this) { packetProbeFailed++; }
+                        }
+                        SwingUtilities.invokeLater(this::repaint);
+                    }));
                 }
+                for (java.util.concurrent.Future<?> task : tasks) { try { task.get(); } catch (Exception ignored) {} }
                 if (!quiet) SwingUtilities.invokeLater(() -> toast("Проверка задержки завершена", false));
-            } finally { pingRunning.set(false); }
+            } finally { pool.shutdownNow(); pingRunning.set(false); }
         }, "artisha-ping");
         t.setDaemon(true); t.start();
         return true;
@@ -1261,17 +1277,26 @@ public final class RootView extends JPanel {
         if (!quiet) toast("Проверяю задержку " + profiles.size() + " серверов…", false);
         packetProbeTotal = profiles.size(); packetProbeFailed = 0;
         Thread t = new Thread(() -> {
+            List<Models.Profile> snapshot = new ArrayList<>(profiles);
+            int threads = Math.min(16, Math.max(1, snapshot.size()));
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads, r -> {
+                Thread worker = new Thread(r, "artisha-ping-clash-worker"); worker.setDaemon(true); return worker;
+            });
             try {
-                for (Models.Profile p : profiles) {
+                List<java.util.concurrent.Future<?>> tasks = new ArrayList<>();
+                for (Models.Profile p : snapshot) {
                     if (!store.data.settings.pingWithoutVpn) break;
-                    if (store.data.findProfile(p.id) == null) continue;
-                    if (engine.phase() != Engine.Phase.CONNECTED) break;
-                    Integer ms = clashDelay(p.id);
-                    if (ms != null) latency.put(p.id, ms); else { latency.remove(p.id); packetProbeFailed++; }
-                    SwingUtilities.invokeLater(this::repaint);
+                    tasks.add(pool.submit(() -> {
+                        if (!store.data.settings.pingWithoutVpn || store.data.findProfile(p.id) == null) return;
+                        if (engine.phase() != Engine.Phase.CONNECTED) return;
+                        Integer ms = clashDelay(p.id);
+                        if (ms != null) latency.put(p.id, ms); else { latency.remove(p.id); synchronized (this) { packetProbeFailed++; } }
+                        SwingUtilities.invokeLater(this::repaint);
+                    }));
                 }
+                for (java.util.concurrent.Future<?> task : tasks) { try { task.get(); } catch (Exception ignored) {} }
                 if (!quiet) SwingUtilities.invokeLater(() -> toast("Проверка задержки завершена", false));
-            } finally { pingRunning.set(false); }
+            } finally { pool.shutdownNow(); pingRunning.set(false); }
         }, "artisha-ping-clash");
         t.setDaemon(true); t.start();
         return true;
@@ -1798,6 +1823,27 @@ public final class RootView extends JPanel {
         });
         y += 180;
 
+        Ui.fillRound(g, x, y, cw, 106, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 106, 26, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "СИСТЕМА", x + 2, y);
+        boolean autoStartReady = AutoStart.isSupported();
+        boolean autoStartOn = autoStartReady && store.data.settings.autoStart;
+        paintToggleRow(g, x + 18, y + 36, cw - 36, "Автозапуск с Windows",
+                autoStartReady ? "Запускать Artisha Connect при входе в систему свёрнутым в трей" : "Доступно в установленной версии для Windows",
+                autoStartOn, autoStartReady, () -> {
+                    boolean enable = !store.data.settings.autoStart;
+                    if (AutoStart.setEnabled(enable)) {
+                        store.data.settings.autoStart = enable;
+                        store.save();
+                        store.addLog(1, enable ? "Автозапуск с Windows включён" : "Автозапуск с Windows выключен");
+                        toast(enable ? "Автозапуск включён — приложение стартует в трее" : "Автозапуск с Windows выключен", false);
+                    } else {
+                        toast("Не удалось изменить автозапуск: " + AutoStart.lastError(), true);
+                    }
+                    repaint();
+                });
+        y += 122;
+
         Ui.fillRound(g, x, y, cw, 154, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, y, cw, 154, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ДИАГНОСТИКА", x + 2, y);
@@ -1812,7 +1858,7 @@ public final class RootView extends JPanel {
         paintSectionLabel(g, "ДОКУМЕНТЫ", x + 2, cy);
         paintLinkRow(g, x + 18, cy + 34, cw - 36, 50, "lock", "Пользовательское соглашение", "Для пользователей в Российской Федерации · редакция 1.0", "Открыть", () -> setPage(Page.LEGAL));
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 54, cy + 86, x + cw - 18, cy + 86);
-        paintLinkRow(g, x + 18, cy + 88, cw - 36, 50, "info", "О приложении и лицензиях", "Artisha Connect " + AppInfo.VERSION_NAME + " · Rust core 0.3.0 · sing-box 1.14.10", "Подробнее", () -> setPage(Page.ABOUT));
+        paintLinkRow(g, x + 18, cy + 88, cw - 36, 50, "info", "О приложении и лицензиях", "Artisha Connect " + AppInfo.VERSION_NAME + " · ArtishaCore 1.0.0 · sing-box 1.14.10", "Подробнее", () -> setPage(Page.ABOUT));
 
         int uy = cy + 162;
         int bottom = paintUpdateCard(g, x, uy, cw);
@@ -2348,12 +2394,12 @@ public final class RootView extends JPanel {
         Ui.text(g, "Ваш сервер. Ваш VPN. · " + AppInfo.VERSION_NAME + " · Windows x64 · Beta", x + 133, y + 76, Theme.regular(11.6f), Theme.TEXT_SECONDARY);
         int px = x + 133 + Ui.pill(g, "Beta", x + 133, y + 116, Theme.semibold(9.4f), Theme.WARNING, Theme.alpha(Theme.WARNING, 0.16f)) + 8;
         px += Ui.pill(g, "Java 17 · Swing", px, y + 116, Theme.semibold(9.4f), Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH) + 8;
-        px += Ui.pill(g, "Rust JNI 0.3.0", px, y + 116, Theme.semibold(9.4f), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.17f)) + 8;
+        px += Ui.pill(g, "ArtishaCore 1.0.0", px, y + 116, Theme.semibold(9.4f), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.17f)) + 8;
         Ui.pill(g, "sing-box 1.14.10", px, y + 116, Theme.semibold(9.4f), Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH);
         y += 194;
 
-        // artisha-core spotlight.
-        String coreIntro = "Пока Java Swing рисует интерфейс, а sing-box держит туннель, artisha-core берёт на себя самое хрупкое: разбор подписок и форматов, сборку конфигурации, DNS и маршрутизацию, проверку обновлений и защиту секретов. Один и тот же Rust-код работает на Windows и Android — быстро, строго и предсказуемо.";
+        // ArtishaCore spotlight.
+        String coreIntro = "Пока Java Swing рисует интерфейс, а sing-box держит туннель, ArtishaCore берёт на себя самое хрупкое: разбор подписок и форматов, сборку конфигурации, DNS и маршрутизацию, проверку обновлений и защиту секретов. Один и тот же Rust-код работает на Windows и Android — быстро, строго и предсказуемо.";
         String[][] corePoints = {
             {"Один мозг — две платформы", "Windows и Android используют один и тот же Rust-код через JNI. Одинаковые правила, одинаковые исправления, никаких расхождений между версиями."},
             {"Скорость Rust без сборщика мусора", "Разбор подписок, сборка sing-box-конфига и проверка метаданных выполняются нативным кодом. Меньше аллокаций и задержек — больше ресурсов интерфейсу и VPN."},
@@ -2371,7 +2417,7 @@ public final class RootView extends JPanel {
         }
         Ui.fillRound(g, x, y, cw, coreH, 26, Theme.SURFACE_ELEVATED);
         Ui.strokeRound(g, x, y, cw, coreH, 26, Theme.alpha(Theme.ACCENT, 0.38f), 1f);
-        paintSectionLabel(g, "ARTISHA-CORE · СЕРДЦЕ ПРИЛОЖЕНИЯ", x + 2, y);
+        paintSectionLabel(g, "ARTISHACORE · СЕРДЦЕ ПРИЛОЖЕНИЯ", x + 2, y);
         Ui.text(g, "Собственное Rust-ядро", x + pad, y + 40, Theme.extrabold(19), Theme.TEXT_PRIMARY);
         int coreTitleW = Ui.width(g, "Собственное Rust-ядро", Theme.extrabold(19));
         Ui.pill(g, "RUST", x + pad + coreTitleW + 14, y + 43, Theme.semibold(9.4f), Theme.ACCENT_SECONDARY, Theme.alpha(Theme.ACCENT, 0.15f));
@@ -2397,7 +2443,7 @@ public final class RootView extends JPanel {
         String[][] rows = {
             {"Интерфейс", "Java 17 · Swing · собственный дизайн Artisha Connect · шрифт Manrope (OFL) · тёмная и светлая темы"},
             {"VPN-ядро", "sing-box 1.14.10 (libbox, Go) · GPL-3.0 · mixed HTTP/SOCKS5 · системный прокси Windows"},
-            {"Логика", "artisha-core-rs 0.3.0 · Rust + JNI · подписки, конфиги, DNS, маршрутизация, OTA, SHA-256, редакция логов, insights"},
+            {"Логика", "ArtishaCore 1.0.0 · Rust + JNI · подписки, конфиги, DNS, маршрутизация, OTA, SHA-256, редакция логов, insights"},
             {"Платформа", "Windows x64 · Java 17 · нативный artisha_core.dll через JNI · трей и обновление через установщик EXE"},
             {"Данные", "хранятся локально: " + store.dataDir}
         };
@@ -2472,11 +2518,11 @@ public final class RootView extends JPanel {
         String[][] sysRows = {
             {"Приложение", AppInfo.VERSION_NAME + " (" + AppInfo.VERSION_CODE + ") · Windows x64 · Beta"},
             {"VPN-ядро", "sing-box 1.14.10 · libbox (Go) · GPL-3.0"},
-            {"Rust-ядро", "artisha-core-rs 0.3.0 · Rust · JNI · GPL-3.0"},
+            {"Rust-ядро", "ArtishaCore 1.0.0 · Rust · JNI · GPL-3.0"},
             {"Интерфейс", "Java 17 · Swing · собственный дизайн Artisha Connect · Manrope (OFL)"},
             {"Обновления", "OTA · " + AppInfo.REPO + " · установщик EXE"}
         };
-        String licenseNote = "Artisha Connect — самостоятельный проект, не форк Hiddify или Throne. Artisha Connect, artisha-core и sing-box распространяются под GNU GPL v3.0. Полный текст лицензии и NOTICE — в папке приложения.";
+        String licenseNote = "Artisha Connect — самостоятельный проект, не форк Hiddify или Throne. Artisha Connect, ArtishaCore и sing-box распространяются под GNU GPL v3.0. Полный текст лицензии и NOTICE — в папке приложения.";
         Font sysFont = Theme.regular(10.8f);
         List<List<String>> sysLines = new ArrayList<>();
         int sysH = 44 + 10;

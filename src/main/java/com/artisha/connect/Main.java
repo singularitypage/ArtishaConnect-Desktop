@@ -19,7 +19,7 @@ public final class Main {
                 System.exit(0);
             }
             if ("--version".equals(args[0])) {
-                System.out.println("Artisha Connect Desktop " + AppInfo.VERSION_NAME + " (Beta, code " + AppInfo.VERSION_CODE + ") · artisha-core-rs 0.3.0 · sing-box 1.14.10");
+                System.out.println("Artisha Connect Desktop " + AppInfo.VERSION_NAME + " (Beta, code " + AppInfo.VERSION_CODE + ") · " + AppInfo.CORE_DISPLAY + " · sing-box 1.14.10");
                 return;
             }
             if ("--check-update".equals(args[0])) {
@@ -38,10 +38,14 @@ public final class Main {
         }
         // A shortcut/second EXE launch asks the already-running window to restore and exits
         // immediately; no second JFrame, tray icon or engine process is created.
-        if (SingleInstance.notifyExisting()) return;
+        boolean autoStartLaunch = false;
+        if (args != null) for (String arg : args) if ("--autostart".equals(arg)) autoStartLaunch = true;
+        if (autoStartLaunch) { if (SingleInstance.exists()) return; }
+        else if (SingleInstance.notifyExisting()) return;
+        final boolean startHidden = autoStartLaunch;
         SwingUtilities.invokeLater(() -> {
             try {
-                DesktopApp.launch(Store.defaultStore());
+                DesktopApp.launch(Store.defaultStore(), startHidden);
             } catch (Throwable t) {
                 t.printStackTrace();
                 javax.swing.JOptionPane.showMessageDialog(null, "Не удалось запустить Artisha Connect: " + t, "Artisha Connect", javax.swing.JOptionPane.ERROR_MESSAGE);

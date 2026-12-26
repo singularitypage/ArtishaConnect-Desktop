@@ -22,7 +22,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class DesktopApp {
     private DesktopApp() {}
 
-    public static void launch(Store store) {
+    public static void launch(Store store, boolean startHidden) {
+        if (AutoStart.isSupported()) {
+            boolean actual = AutoStart.isEnabled();
+            if (store.data.settings.autoStart != actual) { store.data.settings.autoStart = actual; store.save(); }
+        }
         Theme.apply(store.data.settings.themeMode);
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
         Theme.installDarkUiDefaults();
@@ -53,9 +57,14 @@ public final class DesktopApp {
             frame.dispose();
             System.exit(0);
         };
+        Runnable hideToTray = () -> {
+            if (trayHolder[0] != null) frame.setVisible(false);
+            else exit.run();
+        };
         root.setHost(new RootView.JFrameHost() {
             @Override public void openImport() { showImport(frame, root, store, engine); }
             @Override public void exit() { exit.run(); }
+            @Override public void hideToTray() { hideToTray.run(); }
         });
         if (!SingleInstance.becomePrimary(() -> restoreExistingWindow(frame))) {
             try { engine.shutdown(); } catch (Exception ignored) {}
@@ -64,7 +73,7 @@ public final class DesktopApp {
         }
         frame.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
         frame.addWindowListener(new WindowAdapter() {
-            @Override public void windowClosing(WindowEvent e) { exit.run(); }
+            @Override public void windowClosing(WindowEvent e) { hideToTray.run(); }
         });
 
         try {
@@ -87,7 +96,9 @@ public final class DesktopApp {
             }
         } catch (AWTException | UnsupportedOperationException ignored) {}
 
-        frame.setVisible(true);
+        boolean startInTray = startHidden && trayHolder[0] != null;
+        if (!startInTray) frame.setVisible(true);
+        else store.addLog(1, "Автозапуск: Artisha Connect запущен в трее");
         updater.checkAsync(false);
         if (store.data.settings.autoConnect && store.data.selectedProfile() != null) engine.connectAsync();
     }

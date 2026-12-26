@@ -1,6 +1,15 @@
-# Artisha Connect для Windows — 1.0.29 Beta
+# Artisha Connect для Windows — 1.1.0 Beta
 
-Полноценный десктопный клиент Artisha Connect (Beta) в едином Fluent/Discord-дизайне Artisha: Manrope, голубые акценты, стеклянные карточки, живое кольцо подключения, зимние снежинки. Написан на Java 17 Swing без сторонних библиотек; внутри — **Rust-ядро artisha-core** через JNI и **тот же sing-box 1.14.10**. В 1.0.29-beta полностью переработан экран «О приложении»: витрина artisha-core, стек Java 17 + Swing + Rust JNI + sing-box, приватность, система и лицензии. В 1.0.28-beta источник конфига и безопасная подпись подписки перенесены в общий Rust-модуль `insights`.
+Полноценный десктопный клиент Artisha Connect (Beta) в едином Fluent/Discord-дизайне Artisha: Manrope, голубые акценты, стеклянные карточки, живое кольцо подключения, зимние снежинки. Написан на Java 17 Swing без сторонних библиотек; внутри — **ArtishaCore 1.0.0** через JNI и **тот же sing-box 1.14.10**. В 1.1.0-beta добавлены автозапуск с Windows, сворачивание окна в трей, последовательное переключение профилей без ошибки занятого порта и параллельный пинг серверов. В 1.0.28-beta источник конфига и безопасная подпись подписки перенесены в общий Rust-модуль `insights`.
+
+## Автозапуск, трей и быстрый пинг (v1.1.0-beta)
+
+- **Автозапуск:** «Ещё → Система → Автозапуск с Windows». Пишет команду `"Artisha Connect.exe" --autostart` в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` и стартует скрытно в трее.
+- **Закрытие в трей:** крестик и Alt+F4 прячут окно, подключение продолжает работать; полный выход — из меню трея.
+- **Переключение профиля на лету:** запросы переподключения выполняются последовательно; последний выбранный профиль отменяет предыдущий, а старый sing-box дожидается освобождения портов 2080/19099.
+- **Быстрый пинг:** серверы проверяются параллельно (до 16 потоков), каждая задержка появляется сразу по ответу своего сервера.
+- **ArtishaCore 1.0.0:** обновлены название и версия ядра в обоих клиентах.
+- Desktop SelfTest: 126, 0 падений.
 
 ## Что умеет
 
@@ -114,7 +123,7 @@
 - `RootView.java`, `Ui.java`, `Theme.java`, `ImportDialog.java` — весь интерфейс отрисован через Java2D/Swing в палитре Artisha Connect; каждая страница имеет горячие области, прокрутку, hover и снег.
 - `Updater.java`, `AppInfo.java` — OTA-канал ПК: `latest.json` из `ArtishaConnect-Desktop`, проверка `versionCode`, загрузка EXE, сверка SHA-256/размера и запуск установщика. Отдельный репозиторий: https://github.com/singularitypage/ArtishaConnect-Desktop.
 - `resources/` — шрифты Manrope, `sing-box.exe`, Rust DLL, rule-set, иконка, юридический текст.
-- `resources/native/artisha_core.dll` скопирован из `ArtishaVPN/rust` (artisha-core 0.3.0); исходники Rust лежат в `rust-core/`.
+- `resources/native/artisha_core.dll` скопирован из `ArtishaVPN/rust` (ArtishaCore 1.0.0); исходники Rust лежат в `rust-core/`.
 
 ## Сборка
 

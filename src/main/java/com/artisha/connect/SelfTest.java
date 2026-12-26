@@ -39,7 +39,14 @@ public final class SelfTest {
 
             // Native Rust core through JNI
             check(CoreService.init(), "Rust JNI loads: " + (CoreService.init() ? "ok" : CoreService.loadError()));
-            check(CoreService.rustVersion().contains("0.3.0"), "Rust core reports 0.3.0");
+            check(CoreService.rustVersion().contains("ArtishaCore 1.0.0"), "ArtishaCore reports 1.0.0");
+            check("\"C:\\Program Files\\Artisha Connect\\Artisha Connect.exe\" --autostart".equals(
+                    AutoStart.commandLineFor("C:\\Program Files\\Artisha Connect\\Artisha Connect.exe")),
+                    "Autostart Run command quotes the packaged launcher and passes --autostart");
+            Models.Settings autostartSettings = new Models.Settings();
+            autostartSettings.autoStart = true;
+            check(Models.Settings.fromPersistJson(autostartSettings.toPersistJson()).autoStart,
+                    "Autostart preference survives settings persistence");
             String link = "vless://11111111-1111-4111-8111-111111111111@example.org:443?security=tls&sni=example.org&type=ws&path=%2Fws#Demo%20Node";
             List<Models.Profile> profiles = CoreService.parseText(link, "local-selftest");
             check(profiles.size() == 1 && "vless".equals(profiles.get(0).type), "Rust parses VLESS share link");

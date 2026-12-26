@@ -38,6 +38,14 @@ public final class SingleInstance {
         }
     }
 
+    /** Checks whether a primary instance already owns the loopback control socket without showing its window. */
+    public static boolean exists() {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), PORT), 400);
+            return true;
+        } catch (Exception ignored) { return false; }
+    }
+
     /** Binds the singleton socket and installs the callback that restores the existing window. */
     public static boolean becomePrimary(Runnable restore) {
         synchronized (LOCK) {

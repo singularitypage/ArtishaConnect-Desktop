@@ -1,6 +1,6 @@
 [package]
 name = "artisha-core"
-description = "Rust rewrite of the ArtishaVPN pure core: subscription parsing, sing-box config generation, formatters."
+description = "ArtishaCore — shared Rust core: subscription parsing, sing-box config generation, insights and formatters."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

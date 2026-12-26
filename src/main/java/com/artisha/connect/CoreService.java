@@ -69,7 +69,12 @@ public final class CoreService {
     public static Path rulesDir() { return resource("rules"); }
     public static Path singBoxExe() { return resource("bin").resolve("sing-box.exe"); }
     public static String singBoxVersion() { return "1.14.10"; }
-    public static String rustVersion() { return init() && loaded ? "artisha-core-rs 0.3.0 · Rust JNI" : "Rust JNI недоступен"; }
+    public static String rustVersion() {
+        if (init() && loaded) {
+            try { return RustCore.nativeVersion() + " · Rust JNI"; } catch (Throwable ignored) {}
+        }
+        return "ArtishaCore недоступен";
+    }
 
     /** Shared Rust provenance rules; null means the Java fallback should be used. */
     public static String configOrigin(String profileServer, String subscriptionUrl, boolean localImport) {

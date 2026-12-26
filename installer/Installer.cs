@@ -372,6 +372,7 @@ namespace ArtishaInstall {
                 "Remove-Item (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Artisha Connect.lnk') -Force\n" +
                 "Remove-Item (Join-Path ([Environment]::GetFolderPath('Programs')) 'Artisha Connect.lnk') -Force\n" +
                 "Remove-Item 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\ArtishaConnectDesktop' -Recurse -Force\n" +
+                "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'Artisha Connect' -Force\n" +
                 "$parent = Split-Path -Parent $dir\n" +
                 "Start-Process -FilePath 'cmd.exe' -WindowStyle Hidden -ArgumentList '/c','ping 127.0.0.1 -n 2 >nul & rmdir /s /q \"" + target.Replace("\"", "\"\"") + "\"'\n";
             File.WriteAllText(Path.Combine(target, "uninstall.ps1"), ps, new UTF8Encoding(true));

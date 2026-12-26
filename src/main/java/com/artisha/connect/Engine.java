@@ -15,7 +15,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Owns the bundled sing-box child process and the Windows system-proxy integration. */
 public final class Engine {
@@ -38,6 +40,10 @@ public final class Engine {
     private volatile Thread statsThread;
     private final ArrayDeque<String> recent = new ArrayDeque<>();
     private final Object lifeCycle = new Object();
+    private final java.util.concurrent.ExecutorService lifecycleWorker = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "artisha-lifecycle"); t.setDaemon(true); return t;
+    });
+    private final AtomicLong switchGeneration = new AtomicLong();
 
     public Engine(Store store) {
         this.store = store;
@@ -94,19 +100,34 @@ public final class Engine {
         this.uploadTotal = upTotal;
     }
 
-    public void connectAsync() { new Thread(this::connect, "artisha-connect").start(); }
-    public void disconnectAsync() { new Thread(this::disconnect, "artisha-disconnect").start(); }
+    public void connectAsync() {
+        switchGeneration.incrementAndGet();
+        lifecycleWorker.execute(() -> { if (!isActive()) connect(); });
+    }
+
+    public void disconnectAsync() {
+        switchGeneration.incrementAndGet();
+        lifecycleWorker.execute(this::disconnect);
+    }
 
     public void toggleAsync() {
-        new Thread(() -> { if (isActive()) disconnect(); else connect(); }, "artisha-toggle").start();
+        long mine = switchGeneration.incrementAndGet();
+        lifecycleWorker.execute(() -> {
+            if (mine != switchGeneration.get()) return;
+            if (isActive()) disconnect(); else connect();
+        });
     }
 
     public void reconnectAsync() {
-        new Thread(() -> {
-            if (!isActive()) return;
-            disconnect();
+        long mine = switchGeneration.incrementAndGet();
+        lifecycleWorker.execute(() -> {
+            // Serialized on one worker: a newer profile click supersedes an older reconnect
+            // before the expensive connect step instead of racing it for the same local ports.
+            if (mine != switchGeneration.get()) return;
+            if (phase == Phase.CONNECTED || phase == Phase.CONNECTING || phase == Phase.DISCONNECTING || phase == Phase.ERROR) disconnect();
+            if (mine != switchGeneration.get()) return;
             connect();
-        }, "artisha-reconnect").start();
+        });
     }
 
     public void selectProfile(String id, boolean reconnect) {
@@ -155,7 +176,15 @@ public final class Engine {
                 }
                 if (!CoreService.init()) throw new IllegalStateException("Rust-ядро недоступно: " + CoreService.loadError());
                 if (portOpen(mixedPort) || portOpen(clashPort)) {
-                    throw new IllegalStateException("Локальный порт " + mixedPort + " уже занят другим приложением. Закройте другой VPN/прокси (например, Throne) и повторите подключение.");
+                    // A just-stopped sing-box can keep its listeners for a short moment after exit.
+                    long waitUntil = System.currentTimeMillis() + 900;
+                    while (System.currentTimeMillis() < waitUntil && (portOpen(mixedPort) || portOpen(clashPort))) {
+                        try { Thread.sleep(70); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); break; }
+                    }
+                }
+                if (portOpen(mixedPort) || portOpen(clashPort)) {
+                    int busyPort = portOpen(mixedPort) ? mixedPort : clashPort;
+                    throw new IllegalStateException("Локальный порт " + busyPort + " уже занят. Закройте другой VPN/прокси (например, Throne) или повторите через пару секунд.");
                 }
                 boolean tun = "TUN".equalsIgnoreCase(store.data.settings.connectionMode);
                 if (tun && !isElevated()) throw new IllegalStateException("TUN-режим требует прав администратора. Запустите Artisha Connect от имени администратора или выберите «Системный прокси» в разделе «Защита».");
@@ -219,7 +248,7 @@ public final class Engine {
             } catch (Exception e) {
                 String msg = e.getMessage() == null ? e.toString() : e.getMessage();
                 error = msg;
-                if (p != null) { p.destroy(); try { p.waitFor(1, TimeUnit.SECONDS); } catch (Exception ignored) {} if (p.isAlive()) p.destroyForcibly(); }
+                stopProcess(p, 1200);
                 process = null;
                 SystemProxy.restore(backupFile, s -> store.addLog(1, s));
                 try { zapretGuard.restore(); } catch (Exception ignored) {}
@@ -238,10 +267,7 @@ public final class Engine {
             try { SystemProxy.restore(backupFile, s -> store.addLog(1, s)); } catch (Exception ignored) {}
             Process p = process;
             process = null;
-            if (p != null) {
-                p.destroy();
-                try { if (!p.waitFor(3, TimeUnit.SECONDS)) p.destroyForcibly(); } catch (Exception ignored) {}
-            }
+            stopProcess(p, 3000);
             try { zapretGuard.restore(); } catch (Exception ignored) {}
             Thread s = statsThread; statsThread = null; if (s != null) s.interrupt();
             connectedProfileId = "";
@@ -255,10 +281,11 @@ public final class Engine {
     }
 
     public void shutdown() {
+        switchGeneration.incrementAndGet();
         synchronized (lifeCycle) {
         try { SystemProxy.restore(backupFile, s -> {}); } catch (Exception ignored) {}
         Process p = process;
-        if (p != null) { p.destroy(); try { if (!p.waitFor(2, TimeUnit.SECONDS)) p.destroyForcibly(); } catch (Exception ignored) {} }
+        stopProcess(p, 2000);
         process = null;
         try { zapretGuard.restore(); } catch (Exception ignored) {}
         }
@@ -324,6 +351,20 @@ public final class Engine {
     private static boolean portOpen(int port) {
         try (Socket socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", port), 250); return true; }
         catch (Exception e) { return false; }
+    }
+
+    /** Stops the child and waits for the OS to close its listeners before a reconnect starts. */
+    private static void stopProcess(Process p, long graceMs) {
+        if (p == null) return;
+        try {
+            p.destroy();
+            if (p.waitFor(graceMs, TimeUnit.MILLISECONDS)) return;
+            if (p.isAlive()) {
+                p.destroyForcibly();
+                p.waitFor(2000, TimeUnit.MILLISECONDS);
+            }
+        } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        catch (Exception ignored) { try { p.destroyForcibly(); } catch (Exception ignored2) {} }
     }
 
     private boolean clashReady() {

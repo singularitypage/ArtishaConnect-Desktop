@@ -1,4 +1,4 @@
-//! ArtishaVPN Rust core — Stage 1 of the Rust rewrite.
+//! ArtishaCore — shared Rust core for Artisha Connect (Android and Windows).
 //!
 //! This crate is a pure, platform-independent port of the Kotlin core logic:
 //! * subscription parsing (sing-box JSON, base64 bundles, share links);

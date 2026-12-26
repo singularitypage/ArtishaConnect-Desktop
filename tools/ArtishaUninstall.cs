@@ -42,6 +42,11 @@ static class ArtishaUninstall
                 finally { try { p.Dispose(); } catch (Exception) { } }
             }
             try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\ArtishaConnectDesktop", false); } catch (Exception) { }
+            try {
+                using (RegistryKey run = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true)) {
+                    if (run != null) run.DeleteValue("Artisha Connect", false);
+                }
+            } catch (Exception) { }
             foreach (string link in new string[] {
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Artisha Connect.lnk"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Artisha Connect.lnk") })

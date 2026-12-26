@@ -13,7 +13,7 @@ use crate::{AppSettings, ConfigBuilder, Profile, RoutingMode, SubscriptionParser
 use crate::models::CustomRouteRule;
 
 const CORE_VERSION: &str = concat!(
-    "artisha-core-rs ",
+    "ArtishaCore ",
     env!("CARGO_PKG_VERSION")
 );
 

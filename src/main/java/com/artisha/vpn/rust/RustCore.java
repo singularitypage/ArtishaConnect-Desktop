@@ -2,7 +2,7 @@ package com.artisha.vpn.rust;
 
 /**
  * JNI entry points of the shared Rust core. The package and class name match the Android app
- * so the exact same native exports (artisha-core 0.3.0) are used on Windows.
+ * so the exact same ArtishaCore 1.0.0 native exports are used on Windows.
  */
 public final class RustCore {
     private RustCore() {}

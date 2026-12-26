@@ -163,6 +163,7 @@ public final class Models {
         public boolean bypassRu = true;
         public boolean blockAds = false;
         public boolean autoConnect = false;
+        public boolean autoStart = false;
         public boolean autoSelectServer = false;
         public boolean killSwitch = false;
         public boolean showMemoryUsage = false;
@@ -182,6 +183,7 @@ public final class Models {
             m.put("selectedProfileId", selectedProfileId.isEmpty() ? null : selectedProfileId);
             m.put("routingMode", routingMode); m.put("bypassRu", bypassRu); m.put("blockAds", blockAds);
             m.put("autoConnect", autoConnect); m.put("autoSelectServer", autoSelectServer);
+            m.put("autoStart", autoStart);
             m.put("killSwitch", killSwitch); m.put("showMemoryUsage", showMemoryUsage); m.put("themeMode", themeMode);
             m.put("newYearTheme", newYearTheme);
             m.put("showPacketLoss", showPacketLoss);
@@ -203,6 +205,7 @@ public final class Models {
             s.bypassRu = !m.containsKey("bypassRu") || Json.bool(m.get("bypassRu"));
             s.blockAds = Json.bool(m.get("blockAds"));
             s.autoConnect = Json.bool(m.get("autoConnect"));
+            s.autoStart = Json.bool(m.get("autoStart"));
             s.autoSelectServer = Json.bool(m.get("autoSelectServer"));
             s.killSwitch = Json.bool(m.get("killSwitch"));
             s.showMemoryUsage = Json.bool(m.get("showMemoryUsage"));
