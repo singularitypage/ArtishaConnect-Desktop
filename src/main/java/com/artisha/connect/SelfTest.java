@@ -113,6 +113,9 @@ public final class SelfTest {
             check(NetworkGuard.conflicts(NetworkGuard.parseAdapters("artisha-tun\tsing-tun Tunnel\tWintun Userspace Tunnel\t22\nEthernet 2\tRealtek Ethernet\tRealtek Ethernet\t5\n")).isEmpty(), "TUN conflict detector ignores its own artisha-tun and physical Ethernet adapters");
             check(ConnectionProbe.isSuccess(204) && !ConnectionProbe.isSuccess(200) && !ConnectionProbe.isSuccess(503), "Post-connect health probe accepts only HTTP 204");
             check(ConnectionProbe.timeoutMessage(true).contains("проверка интернета") && ConnectionProbe.timeoutMessage(true).contains("конфликт"), "Failed health probe has a clear conflict/timeout message");
+            check(NetworkGuard.looksLikeOtherVpnProcess("C:\\Users\\ArtishaDev\\AppData\\Roaming\\Throne\\ThroneCore.exe"), "Force-kill detector recognizes ThroneCore.exe");
+            check(NetworkGuard.looksLikeOtherVpnProcess("C:\\Users\\ArtishaDev\\AppData\\Roaming\\Throne\\Throne.exe") && NetworkGuard.looksLikeOtherVpnProcess("C:\\Program Files\\WireGuard\\wireguard.exe"), "Force-kill detector recognizes other VPN stacks");
+            check(!NetworkGuard.looksLikeOtherVpnProcess("C:\\Windows\\System32\\notepad.exe") && !NetworkGuard.looksLikeOtherVpnProcess("C:\\Users\\ArtishaDev\\ArtishaConnect\\ArtishaConnect.exe"), "Force-kill detector never targets notepad or Artisha Connect itself");
             Path tunFile = tmp.resolve("engine-tun.json"); Files.writeString(tunFile, tunConfig, StandardCharsets.UTF_8);
             Process tunCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", tunFile.toString()).redirectErrorStream(true).start();
             String tunOut = new String(tunCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -168,6 +171,9 @@ public final class SelfTest {
   check(reopened2.data.settings.showMemoryUsage && reopened2.data.settings.autoSelectServer && !reopened2.data.settings.newYearTheme, "New settings persisted");
             check(new Models.Settings().pingWithoutVpn, "Ping without VPN is ON by default on desktop");
             check(!new Models.Settings().pauseZapret, "Zapret pause is opt-in by default");
+            check(!new Models.Settings().forceKillOtherVpn, "Force-kill other VPNs is OFF by default (experimental opt-in)");
+            Models.Settings forceSettings = new Models.Settings(); forceSettings.forceKillOtherVpn = true;
+            check(Models.Settings.fromPersistJson(forceSettings.toPersistJson()).forceKillOtherVpn, "Force-kill other VPNs setting survives persistence");
             reopened2.data.settings.pingWithoutVpn = false; reopened2.data.settings.pauseZapret = true; reopened2.save();
             Store reopened3 = new Store(tmp.resolve("data"));
             check(!reopened3.data.settings.pingWithoutVpn && reopened3.data.settings.pauseZapret, "Ping and Zapret settings persisted");

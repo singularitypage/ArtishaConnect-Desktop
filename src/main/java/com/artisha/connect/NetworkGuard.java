@@ -5,7 +5,9 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -98,6 +100,94 @@ final class NetworkGuard {
 
     static List<TunAdapter> activeTunConflicts() {
         return conflicts(activeAdapters());
+    }
+
+    private static final String[] OTHER_VPN_MARKERS = {
+            "throne", "sing-box", "singbox", "mihomo", "clash", "nekoray", "nekobox", "hiddify",
+            "xray", "v2ray", "wireguard", "openvpn", "amnezia", "mullvad", "nordvpn", "protonvpn",
+            "surfshark", "windscribe", "cyberghost", "expressvpn", "outline", "psiphon", "lantern"
+    };
+
+    /** A process is a force-close target only if its executable path names another VPN stack. */
+    static boolean looksLikeOtherVpnProcess(String executablePath) {
+        if (executablePath == null) return false;
+        String lower = executablePath.toLowerCase(Locale.ROOT).replace('\\', '/');
+        if (lower.contains("artishaconnect") || lower.contains("artisha connect") || lower.contains("artisha-connect")) return false;
+        for (String marker : OTHER_VPN_MARKERS) if (lower.contains(marker)) return true;
+        return false;
+    }
+
+    private static String exeName(ProcessHandle h) {
+        String path = h.info().command().orElse("");
+        int cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        return cut >= 0 ? path.substring(cut + 1) : (path.isEmpty() ? ("PID " + h.pid()) : path);
+    }
+
+    /** Image names for PIDs whose executable path is unavailable (e.g. a watchdog-launched core). */
+    private static Map<Long, String> processNamesByPid() {
+        Map<Long, String> result = new HashMap<>();
+        String script = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; "
+                + "Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $_.Id.ToString() + [char]9 + $_.ProcessName }";
+        try {
+            Process p = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+                    .redirectErrorStream(true).start();
+            String output = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            if (!p.waitFor(5, TimeUnit.SECONDS)) { p.destroyForcibly(); return result; }
+            if (p.exitValue() != 0) return result;
+            for (String line : output.split("\\R")) {
+                String[] f = line.trim().split("\\t", -1);
+                if (f.length >= 2) { try { result.put(Long.parseLong(f[0]), f[1]); } catch (NumberFormatException ignored) {} }
+            }
+        } catch (Exception ignored) {}
+        return result;
+    }
+
+    /**
+     * Experimental opt-in. Closes other active VPN/TUN clients (Throne, Mihomo/Clash, sing-box,
+     * WireGuard, OpenVPN, etc.) that are known to hold similar Wintun adapters. Only executable
+     * paths are matched; browsers, games and unrelated programs are never touched.
+     */
+    static List<String> stopConflictingVpnProcesses(List<TunAdapter> conflicts) {
+        List<ProcessHandle> victims = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        if (!Platform.isWindows() || conflicts == null || conflicts.isEmpty()) return names;
+        long ownPid = ProcessHandle.current().pid();
+        Map<Long, String> imageNames = processNamesByPid();
+        ProcessHandle.allProcesses().forEach(h -> {
+            try {
+                if (h.pid() == ownPid) return;
+                String exe = h.info().command().orElse("");
+                String image = imageNames.getOrDefault(h.pid(), "");
+                if (!looksLikeOtherVpnProcess(exe) && !looksLikeOtherVpnProcess(image)) return;
+                victims.add(h);
+                names.add(!image.isEmpty() ? image : exeName(h));
+            } catch (Throwable ignored) {}
+        });
+        for (ProcessHandle h : victims) {
+            try { h.destroyForcibly(); } catch (Throwable ignored) {}
+        }
+        return names;
+    }
+
+    /**
+     * Experimental "выбивать чужие VPN". Returns names of stopped processes (empty when there was
+     * no conflict), then waits until the conflicting TUN adapters/routes are gone. If the conflict
+     * remains, it throws the normal explanatory conflict error.
+     */
+    static List<String> forceClearConflictingTun() {
+        List<TunAdapter> conflicts = activeTunConflicts();
+        if (conflicts.isEmpty()) return new ArrayList<>();
+        List<String> stopped = stopConflictingVpnProcesses(conflicts);
+        if (stopped.isEmpty()) {
+            throw new IllegalStateException("Не удалось найти процесс другого VPN/TUN. " + conflictMessage(conflicts));
+        }
+        long deadline = System.currentTimeMillis() + 5000;
+        while (System.currentTimeMillis() < deadline) {
+            try { Thread.sleep(250); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            if (activeTunConflicts().isEmpty()) return stopped;
+        }
+        throw new IllegalStateException("Закрыл " + String.join(", ", stopped)
+                + ", но чужой TUN-маршрут остался. " + conflictMessage(activeTunConflicts()));
     }
 
     /** Throws a readable, blocking error before sing-box starts if another active TUN exists. */

@@ -1892,6 +1892,17 @@ public final class RootView extends JPanel {
         scrolls.put(Page.PROCESSES, clamp(sc, 0, maxPageScroll));
     }
 
+    /** Experimental opt-in: on the next connect, force-close conflicting VPN/TUN clients. */
+    private void toggleForceKillOtherVpn() {
+        Models.Settings s = store.data.settings;
+        s.forceKillOtherVpn = !s.forceKillOtherVpn;
+        store.save();
+        repaint();
+        toast(s.forceKillOtherVpn
+                ? "Экспериментально включено: при следующем подключении чужие VPN/TUN-процессы будут принудительно закрыты"
+                : "Экспериментальная функция выключена: чужие VPN останутся нетронутыми", false);
+    }
+
     /** Experimental auto-select: flip the opt-in and reconnect immediately when needed. */
     private void selectAutoToggle() {
         Models.Settings s = store.data.settings;
@@ -2041,12 +2052,18 @@ public final class RootView extends JPanel {
         int y = 112 - sc;
         Models.Settings s = store.data.settings;
 
-        // Experimental switches live here: auto-select, packet loss, memory, ping, Zapret, Avalonia and palette.
-        Ui.fillRound(g, x, y, cw, 510, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 510, 26, Theme.OUTLINE_SOFT, 1f);
+        // Experimental switches live here: auto-select, force-kill other VPNs, packet loss, memory, ping, Zapret, Avalonia and palette.
+        Ui.fillRound(g, x, y, cw, 572, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 572, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ЭКСПЕРИМЕНТАЛЬНЫЕ ВОЗМОЖНОСТИ", x + 2, y);
         int ry = y + 36;
         paintToggleRow(g, x + 18, ry, cw - 36, "Авто-выбор сервера", "Экспериментально: выбирает самый быстрый доступный узел по задержке и сам переключается при сбое · ручной выбор выключает режим", s.autoSelectServer, true, this::selectAutoToggle);
+        ry += 62;
+        paintToggleRow(g, x + 18, ry, cw - 36, "Выбивать другие VPN-подключения",
+                Platform.isWindows()
+                        ? "Экспериментально: перед запуском выбранного протокола принудительно закрывает чужие VPN/TUN-процессы (например, Throne), чтобы освободить маршрут"
+                        : "Доступно только в Windows: автоматическое завершение чужих TUN/VPN-процессов",
+                Platform.isWindows() && s.forceKillOtherVpn, Platform.isWindows(), this::toggleForceKillOtherVpn);
         ry += 62;
         paintToggleRow(g, x + 18, ry, cw - 36, "Пакеты разрыва", "Показывать на главной долю разорванных проверочных пакетов (packet loss)", s.showPacketLoss, true, () -> {
             store.data.settings.showPacketLoss = !store.data.settings.showPacketLoss; store.save(); repaint();
@@ -2087,7 +2104,7 @@ public final class RootView extends JPanel {
             store.data.settings.paletteEnabled = !store.data.settings.paletteEnabled; store.save(); reapplyTheme();
             toast(store.data.settings.paletteEnabled ? "Цветовая палитра включена" : "Возвращена основная палитра Artisha", false);
         });
-        y += 510 + 16;
+        y += 572 + 16;
 
         if (s.paletteEnabled) {
             int pcw = cw;

@@ -178,7 +178,13 @@ public final class Engine {
                 Models.Profile selected = store.data.selectedProfile();
                 if (selected == null) throw new IllegalStateException("Сначала добавьте подписку или выберите профиль");
                 boolean tun = "TUN".equalsIgnoreCase(store.data.settings.connectionMode);
-                if (tun && Platform.isWindows()) NetworkGuard.requireNoConflictingTun();
+                if (Platform.isWindows()) {
+                    if (store.data.settings.forceKillOtherVpn) {
+                        List<String> stopped = NetworkGuard.forceClearConflictingTun();
+                        if (!stopped.isEmpty()) store.addLog(1, "Экспериментальная функция: принудительно отключены чужие VPN/TUN-процессы: " + String.join(", ", stopped));
+                    }
+                    if (tun) NetworkGuard.requireNoConflictingTun();
+                }
                 if (store.data.settings.pauseZapret) {
                     boolean paused = zapretGuard.suspendForVpn();
                     if (paused) store.addLog(1, "Zapret приостановлен на время VPN");
