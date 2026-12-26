@@ -1760,7 +1760,7 @@ public final class RootView extends JPanel {
         Ui.icon(g, "apps", x + 18, y + 18, 22, Theme.ACCENT_SECONDARY, 1.7f);
         Ui.text(g, "Правила по процессам", x + 50, y + 14, Theme.bold(14), Theme.TEXT_PRIMARY);
         Ui.text(g, "Действуют для трафика, который проходит через sing-box. Полный per-app bypass работает в TUN-режиме;", x + 50, y + 39, Theme.regular(10.2f), Theme.TEXT_SECONDARY);
-        Ui.text(g, "в системном прокси приложение видит только трафик, отправленный в прокси Windows. Правила применяются при подключении.", x + 50, y + 56, Theme.regular(10.2f), Theme.TEXT_SECONDARY);
+        Ui.text(g, "в режиме системного прокси — только трафик, отправленный в прокси ОС. Правила применяются при подключении.", x + 50, y + 56, Theme.regular(10.2f), Theme.TEXT_SECONDARY);
         String modeText = "TUN".equals(s.connectionMode) ? "Текущий режим: TUN (VPN)" : "Текущий режим: системный прокси";
         Ui.pill(g, modeText, x + 50, y + 84, Theme.medium(9.4f), "TUN".equals(s.connectionMode) ? Theme.CONNECTED : Theme.TEXT_SECONDARY, Theme.SURFACE_HIGH);
         y += 120;
@@ -1926,6 +1926,7 @@ public final class RootView extends JPanel {
     }
 
     private void toggleExperimentalAvalonia() {
+        if (!Platform.isWindows()) { toast("Avalonia-версия доступна только в Windows", false); return; }
         boolean on = !Experimental.isAvaloniaEnabled();
         Experimental.setAvaloniaEnabled(on);
         store.save();
@@ -2023,7 +2024,7 @@ public final class RootView extends JPanel {
         Ui.text(g, zState, x + 20, ry - 8, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
         ry += 30;
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, ry - 4, x + cw - 18, ry - 4);
-        paintToggleRow(g, x + 18, ry, cw - 36, "Avalonia-версия", "Данная версия находится в пре-бета режиме. Тестировать на свой страх и риск", Experimental.isAvaloniaEnabled(), true, this::toggleExperimentalAvalonia);
+        paintToggleRow(g, x + 18, ry, cw - 36, "Avalonia-версия", Platform.isWindows() ? "Данная версия находится в пре-бета режиме. Тестировать на свой страх и риск" : "Доступно только в Windows: отдельный экспериментальный канал Avalonia", Platform.isWindows() && Experimental.isAvaloniaEnabled(), Platform.isWindows(), this::toggleExperimentalAvalonia);
         ry += 62;
         paintToggleRow(g, x + 18, ry, cw - 36, "Цветовая палитра", "Разрешить менять акцент и задний фон всего приложения", s.paletteEnabled, true, () -> {
             store.data.settings.paletteEnabled = !store.data.settings.paletteEnabled; store.save(); reapplyTheme();

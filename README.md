@@ -1,4 +1,4 @@
-# Artisha Connect для Windows и Linux — 1.3.0 Beta
+# Artisha Connect для Windows и Linux — 1.3.1 Beta
 
 Полноценный десктопный клиент Artisha Connect (Beta) для Windows и Linux в едином Fluent/Discord-дизайне Artisha: Manrope, голубые акценты, стеклянные карточки, живое кольцо подключения, зимние снежинки. Написан на Java 17 Swing без сторонних библиотек; внутри — **ArtishaCore 1.0.0** через JNI и **тот же sing-box 1.14.10**. В 1.1.0-beta добавлены Linux-порт, автозапуск, сворачивание окна в трей, последовательное переключение профилей без ошибки занятого порта и параллельный пинг серверов.
 
@@ -14,14 +14,15 @@
 - В auto-режиме показывается реально выбранный urltest-узел, обновляются его задержка и протокол; при смене узла существующие соединения переключаются, авто-пинг работает независимо от «Пинг без VPN».
 - Desktop SelfTest 128 PASS; Rust-ядро 19/19.
 
-## Linux (v1.1.0-beta, x86_64)
+## Linux (v1.3.1-beta, x86_64)
 
-- **Скачать:** `ArtishaConnect-Linux-1.1.0-beta-x86_64.AppImage` (рекомендуется), `ArtishaConnect-Linux-1.1.0-beta-x86_64.tar.gz`, `artisha-connect_1.1.0-1_amd64.deb` для Debian/Ubuntu и `artisha-connect-1.1.0-1.x86_64.rpm` для Fedora/RHEL/openSUSE — всё лежит в [релизе v1.1.0-beta](https://github.com/singularitypage/ArtishaConnect-Desktop/releases/tag/v1.1.0-beta). AppImage: `chmod +x` и запуск. Если в системе нет FUSE 2: `APPIMAGE_EXTRACT_AND_RUN=1 ./ArtishaConnect-Linux-1.1.0-beta-x86_64.AppImage`. В tar.gz: `./Artisha Connect/bin/Artisha Connect`.
-- **Внутри:** Temurin JRE 17, нативная `libartisha_core.so` (ArtishaCore 1.0.0, собрана с базой glibc 2.14), статический `sing-box 1.14.10` (musl), те же rule-set и подписки. Интерфейс, локации, ping, журнал, трей и About — как в Windows-версии; подписи показывают `DESKTOP · LINUX`.
-- **Системный прокси Linux:** GNOME (`gsettings`) и KDE (`~/.config/kioslaverc`) включаются автоматически с резервной копией и восстановлением. В других WM приложение всё равно подключится и даст локальный HTTP/SOCKS5 `127.0.0.1:2080`; укажите его вручную в настройках приложений. TUN-режим Linux работает через sing-box TUN при запуске от root (`sudo`), Wintun и Zapret-интеграция — только Windows.
+- **Скачать:** `ArtishaConnect-Linux-1.3.1-beta-x86_64.AppImage` (рекомендуется), `ArtishaConnect-Linux-1.3.1-beta-x86_64.tar.gz`, `artisha-connect_1.3.1-1_amd64.deb` для Debian/Ubuntu и `artisha-connect-1.3.1-1.x86_64.rpm` для Fedora/RHEL/openSUSE — всё лежит в [релизе v1.3.1-beta](https://github.com/singularitypage/ArtishaConnect-Desktop/releases/tag/v1.3.1-beta). AppImage: `chmod +x` и запуск. Если в системе нет FUSE 2: `APPIMAGE_EXTRACT_AND_RUN=1 ./ArtishaConnect-Linux-1.3.1-beta-x86_64.AppImage`. В tar.gz: `./Artisha Connect/bin/Artisha Connect`.
+- **Внутри:** Temurin JRE 17, нативная `libartisha_core.so` (ArtishaCore 1.0.0), статический `sing-box 1.14.10` (musl), те же rule-set, подписки и Java-клиент, что в Windows-версии. Авто-выбор, живая гирлянда и остальные функции 1.3.x собраны из того же JAR; отличия — только платформенные.
+- **Системный прокси Linux:** GNOME (`gsettings`) и KDE (`~/.config/kioslaverc`) включаются автоматически с резервной копией и восстановлением. В других WM приложение всё равно подключится и даст локальный HTTP/SOCKS5 `127.0.0.1:2080`; укажите его вручную в настройках приложений. TUN-режим Linux работает через sing-box TUN при запуске от root (`sudo`).
 - **Автозапуск:** «Ещё → Система → Автозапуск с Linux» создаёт `~/.config/autostart/artisha-connect.desktop` с флагом `--autostart`; данные — `~/.config/ArtishaConnect` и `~/.local/share/ArtishaConnect` (XDG).
-- **Обновления:** приложение читает `linux-latest.json`, проверяет SHA-256 и после перезапуска заменяет текущий AppImage (если он запущен как AppImage).
-- **Проверка:** Linux SelfTest 126/126 на Ubuntu 24.04, включая ArtishaCore JNI и конфиги sing-box; AppImage и tar.gz проверены запуском с `--version` и `--self-test`.
+- **Обновления:** приложение читает `linux-latest.json`, проверяет SHA-256 и после перезапуска заменяет текущий AppImage (если он запущен как AppImage). Для .deb/.rpm OTA скачивает и запускает AppImage, а обновление самой пакетной установки — через `apt`/`dnf` и обычные пакеты релиза.
+- **Только в Windows (не забыто в Linux):** драйвер Wintun, пауза Zapret/GoodbyeDPI, удаление из интерфейса и отдельный экспериментальный канал Avalonia. На Linux соответствующие пункты отключены или помечены. Трей зависит от системного лотка, а TUN требует root.
+- **Проверка:** Linux AppImage SelfTest 130/130 на Ubuntu 24.04, включая ArtishaCore JNI и конфиги sing-box; `--version` подтверждает 1.3.1-beta, а `--check-update` — чтение Linux-канала обновлений.
 
 ## Автозапуск, трей и быстрый пинг (v1.1.0-beta)
 
