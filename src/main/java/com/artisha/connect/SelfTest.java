@@ -84,6 +84,7 @@ public final class SelfTest {
             settings.autoSelectServer = true;
             String autoCfg = CoreService.buildEngineConfig(profiles.get(0), profiles, settings, 2080, 19099);
             check(autoCfg.contains("\"default\": \"auto\"") && autoCfg.contains("\"interval\": \"3m\""), "Rust auto-select config (default=auto, interval=3m)");
+            check(autoCfg.contains("\"interrupt_exist_connections\": true") && config.contains("\"interrupt_exist_connections\": false"), "Auto-select switches existing connections to the new node; manual mode does not");
             settings.autoSelectServer = false;
             settings.processRules.put("roblox.exe", "direct");
             settings.processRules.put("chrome.exe", "proxy");
@@ -254,13 +255,13 @@ public final class SelfTest {
             groupedData.subscriptions.add(groupA); groupedData.subscriptions.add(groupLocal); groupedData.subscriptions.add(groupUntitled);
             Set<String> collapsedGroups = new HashSet<>();
             List<RootView.HomeRow> expandedRows = RootView.buildHomeRows(groupedData, collapsedGroups);
-            check(expandedRows.size() == 9 && expandedRows.get(0).kind == RootView.HomeRow.Kind.AUTO,
-                "HOME rows start with Auto and place every profile under its subscription group");
-            check(expandedRows.get(1).kind == RootView.HomeRow.Kind.GROUP && expandedRows.get(1).subscription == groupA
-                    && "group-a".equals(expandedRows.get(1).key)
-                    && expandedRows.get(2).kind == RootView.HomeRow.Kind.SERVER && expandedRows.get(2).profile == ga1
-                    && expandedRows.get(4).kind == RootView.HomeRow.Kind.GROUP && expandedRows.get(4).subscription == groupLocal
-                    && expandedRows.get(5).profile == gl1,
+            check(expandedRows.size() == 8 && expandedRows.stream().noneMatch(row -> row.kind == RootView.HomeRow.Kind.AUTO),
+                "HOME rows contain no Auto selector row and place every profile under its subscription group");
+            check(expandedRows.get(0).kind == RootView.HomeRow.Kind.GROUP && expandedRows.get(0).subscription == groupA
+                    && "group-a".equals(expandedRows.get(0).key)
+                    && expandedRows.get(1).kind == RootView.HomeRow.Kind.SERVER && expandedRows.get(1).profile == ga1
+                    && expandedRows.get(3).kind == RootView.HomeRow.Kind.GROUP && expandedRows.get(3).subscription == groupLocal
+                    && expandedRows.get(4).profile == gl1,
                 "HOME rows follow subscription order and profile order while all groups are expanded by default");
             check("Локальный импорт".equals(RootView.subscriptionGroupTitle(groupLocal))
                     && "Подписка без названия".equals(RootView.subscriptionGroupTitle(groupUntitled))
@@ -268,12 +269,12 @@ public final class SelfTest {
                 "Untitled local and remote subscriptions get sensible group titles");
             collapsedGroups.add("group-a");
             List<RootView.HomeRow> rowsAfterCollapseA = RootView.buildHomeRows(groupedData, collapsedGroups);
-            check(rowsAfterCollapseA.size() == 7 && rowsAfterCollapseA.get(1).kind == RootView.HomeRow.Kind.GROUP
-                    && rowsAfterCollapseA.get(1).subscription == groupA
-                    && rowsAfterCollapseA.get(2).kind == RootView.HomeRow.Kind.GROUP
-                    && rowsAfterCollapseA.get(2).subscription == groupLocal
+            check(rowsAfterCollapseA.size() == 6 && rowsAfterCollapseA.get(0).kind == RootView.HomeRow.Kind.GROUP
+                    && rowsAfterCollapseA.get(0).subscription == groupA
+                    && rowsAfterCollapseA.get(1).kind == RootView.HomeRow.Kind.GROUP
+                    && rowsAfterCollapseA.get(1).subscription == groupLocal
                     && rowsAfterCollapseA.stream().noneMatch(row -> row.kind == RootView.HomeRow.Kind.SERVER && "group-a".equals(row.key)),
-                "Collapsing a group hides only its profile rows; its header, Auto and other groups remain");
+                "Collapsing a group hides only its profile rows; its header and other groups remain");
             check("1 сервер".equals(RootView.serversCountLabel(1)) && "3 сервера".equals(RootView.serversCountLabel(3))
                     && "5 серверов".equals(RootView.serversCountLabel(5)), "Group counters use correct Russian plural forms");
 
@@ -290,10 +291,9 @@ public final class SelfTest {
             groupView.setSize(1240, 860);
             paintView(groupView);
             int expandedMax = groupView.homeServerMaxForTest();
-            Rectangle autoRow = groupView.homeAutoRowBoundsForTest();
             Rectangle groupAHeader = groupView.homeGroupHeaderBoundsForTest("group-a");
-            check(expandedMax > 0 && autoRow != null && autoRow.y + autoRow.height <= 824,
-                "Expanded subscription groups render a scrollable HOME list with the Auto row visible");
+            check(expandedMax > 0 && groupView.homeAutoRowBoundsForTest() == null,
+                "Expanded subscription groups render a scrollable HOME list without an Auto selector row");
             check(groupAHeader != null && groupAHeader.height == 34 && groupView.hasHotspotForTest(groupAHeader),
                 "HOME paints a collapsible group header whose hitbox matches the painted row");
             check("ga-1".equals(groupStore.data.settings.selectedProfileId) && !groupStore.data.settings.autoSelectServer
@@ -307,15 +307,15 @@ public final class SelfTest {
                     && groupView.homeProfileRowBoundsForTest("gl-1") != null && groupView.homeServerMaxForTest() == 0,
                 "Collapsed profiles are excluded from HOME rows, hitboxes and scroll range");
             Rectangle groupAHeaderClosed = groupView.homeGroupHeaderBoundsForTest("group-a");
-            check(groupAHeaderClosed != null && groupView.homeAutoRowBoundsForTest() != null
+            check(groupAHeaderClosed != null
                     && groupView.clickForTest(groupAHeaderClosed.x + 20, groupAHeaderClosed.y + groupAHeaderClosed.height / 2),
-                "The collapsed group header and Auto row stay available for further clicks");
+                "The collapsed group header stays available for further clicks");
             paintView(groupView);
             check(!groupView.isSubscriptionCollapsedForTest("group-a") && groupView.homeServerMaxForTest() == expandedMax
                     && groupView.homeProfileRowBoundsForTest("ga-1") != null,
                 "Reopening a group restores its profiles and the exact scroll range");
             groupView.wheelForTest(700, 650, 1); paintView(groupView);
-            check(groupView.homeServerScrollForTest() == 54 && groupView.homeServerScrollForTest() <= groupView.homeServerMaxForTest(),
+            check(groupView.homeServerScrollForTest() == Math.min(54, expandedMax) && groupView.homeServerScrollForTest() <= groupView.homeServerMaxForTest(),
                 "HOME server list scrolls in pixels within its content height");
             for (int i = 0; i < 12; i++) groupView.wheelForTest(700, 650, 1);
             paintView(groupView);
@@ -324,10 +324,14 @@ public final class SelfTest {
             paintView(groupView);
             check(groupView.homeServerScrollForTest() == 0, "HOME wheel scrolling clamps at the top");
             groupView.wheelForTest(700, 650, 1); paintView(groupView);
-            Rectangle headerWhileScrolled = groupView.homeGroupHeaderBoundsForTest("group-a");
-            check(groupView.homeServerScrollForTest() == 54 && headerWhileScrolled != null
-                    && groupView.clickForTest(headerWhileScrolled.x + 30, headerWhileScrolled.y + headerWhileScrolled.height / 2),
-                "Subscription group headers remain clickable in their clipped position after scrolling");
+            Rectangle rowWhileScrolled = groupView.homeProfileRowBoundsForTest("ga-2");
+            check(groupView.homeServerScrollForTest() == Math.min(54, expandedMax) && rowWhileScrolled != null
+                    && groupView.hasHotspotForTest(rowWhileScrolled) && groupView.homeGroupHeaderBoundsForTest("group-a") == null,
+                "Scrolling clips the top group header and keeps visible profile hitboxes in place");
+            groupView.wheelForTest(700, 650, -1); paintView(groupView);
+            Rectangle headerBeforeCollapse = groupView.homeGroupHeaderBoundsForTest("group-a");
+            check(headerBeforeCollapse != null && groupView.clickForTest(headerBeforeCollapse.x + 30, headerBeforeCollapse.y + headerBeforeCollapse.height / 2),
+                "Scrolling back to the top restores the subscription group header hotspot");
             paintView(groupView);
             check(groupView.homeServerScrollForTest() == 0 && groupView.homeServerMaxForTest() == 0,
                 "Collapsing a group clamps the scroll offset when content becomes shorter");

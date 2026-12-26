@@ -44,11 +44,13 @@ fn auto_select_uses_auto_default_and_three_minute_interval() {
     let config: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(config.pointer("/outbounds/0/default").and_then(Value::as_str), Some("auto"));
     assert_eq!(config.pointer("/outbounds/1/interval").and_then(Value::as_str), Some("3m"));
+    assert_eq!(config.pointer("/outbounds/1/interrupt_exist_connections").and_then(Value::as_bool), Some(true));
     let manual = AppSettings::default();
     let text = ConfigBuilder::build(&first, &[first.clone(), second.clone()], &manual, Path::new("rules")).unwrap();
     let config: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(config.pointer("/outbounds/0/default").and_then(Value::as_str), Some(first.id.as_str()));
     assert_eq!(config.pointer("/outbounds/1/interval").and_then(Value::as_str), Some("10m"));
+    assert_eq!(config.pointer("/outbounds/1/interrupt_exist_connections").and_then(Value::as_bool), Some(false));
 }
 
 #[test]

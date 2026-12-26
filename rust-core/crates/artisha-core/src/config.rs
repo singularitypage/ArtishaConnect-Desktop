@@ -72,7 +72,7 @@ impl ConfigBuilder {
             // Tighten auto-select so the fastest measured node is actually picked instead of
             // keeping a current node that is up to 50 ms slower.
             "tolerance": 20,
-            "interrupt_exist_connections": false,
+            "interrupt_exist_connections": settings.auto_select_server,
         }));
 
         let mut endpoints: Vec<Value> = Vec::new();

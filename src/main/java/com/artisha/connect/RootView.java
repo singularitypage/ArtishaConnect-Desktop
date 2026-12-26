@@ -109,6 +109,8 @@ public final class RootView extends JPanel {
     private final Map<String, Integer> latency = new ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicBoolean pingRunning = new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile long lastAutoPingAt = 0L;
+    /** The node actually picked by the urltest group; empty until the Clash API reports it. */
+    private volatile String autoSelectedProfileId = "";
     private static final long PING_AUTO_INTERVAL_MS = 15_000L;
     private volatile String toast;
     private long toastUntil;
@@ -192,7 +194,7 @@ public final class RootView extends JPanel {
         lastEnginePhase = engine.phase();
         engine.addListener(() -> {
             Engine.Phase nowPhase = engine.phase();
-            if (nowPhase != lastEnginePhase) { lastEnginePhase = nowPhase; phaseStartNanos = System.nanoTime(); lastAutoPingAt = 0L; }
+            if (nowPhase != lastEnginePhase) { lastEnginePhase = nowPhase; phaseStartNanos = System.nanoTime(); lastAutoPingAt = 0L; if (nowPhase != Engine.Phase.CONNECTED) autoSelectedProfileId = ""; }
             if (live) SwingUtilities.invokeLater(() -> { if (isShowing()) repaint(); });
         });
         memoryExecutor = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "artisha-memory"); t.setDaemon(true); return t; });
@@ -213,9 +215,10 @@ public final class RootView extends JPanel {
             memoryExecutor.scheduleWithFixedDelay(() -> {
                 try {
                     if (!live || !isShowing() || store == null || store.data == null) return;
-                    if (!store.data.settings.pingWithoutVpn) return;
                     Engine.Phase pingPhase = engine.phase();
                     if (pingPhase == Engine.Phase.CONNECTING || pingPhase == Engine.Phase.DISCONNECTING) return;
+                    boolean autoConnected = store.data.settings.autoSelectServer && pingPhase == Engine.Phase.CONNECTED;
+                    if (!store.data.settings.pingWithoutVpn && !autoConnected) return;
                     long now = System.currentTimeMillis();
                     if (now - lastAutoPingAt < PING_AUTO_INTERVAL_MS) return;
                     boolean started = pingPhase == Engine.Phase.CONNECTED ? startClashPing(true) : startPing(true);
@@ -680,13 +683,23 @@ public final class RootView extends JPanel {
             addHotspot(px, py, pillW, 30, () -> { if (engine.phase() == Engine.Phase.ERROR) setPage(Page.LOGS); });
         }
     }
+    /** Label for experimental auto mode. Shows the real chosen node when known. */
+    private String autoSelectionLabel() {
+        Models.Profile chosen = store.data.findProfile(autoSelectedProfileId);
+        return chosen == null ? "Авто-выбор" : "Авто-выбор · " + chosen.name;
+    }
+
     private String headerStatusLabel() {
         switch (engine.phase()) {
             case CONNECTED: {
                 Models.Profile active = engine.connectedProfileId().isEmpty() ? store.data.selectedProfile() : store.data.findProfile(engine.connectedProfileId());
+                if (store.data.settings.autoSelectServer) {
+                    Models.Profile auto = store.data.findProfile(autoSelectedProfileId);
+                    if (auto != null) active = auto;
+                }
                 String proto = active == null || active.protocolLabel().isEmpty() ? "" : " · " + active.protocolLabel();
-                Integer best = bestLatency();
-                return "ONLINE" + proto + (best == null ? "" : " · " + best + " МС");
+                Integer shown = store.data.settings.autoSelectServer && active != null ? latency.get(active.id) : bestLatency();
+                return "ONLINE" + proto + (shown == null ? "" : " · " + shown + " МС");
             }
             case CONNECTING: return "ПОДКЛЮЧЕНИЕ…";
             case DISCONNECTING: return "ОТКЛЮЧЕНИЕ…";
@@ -874,10 +887,10 @@ public final class RootView extends JPanel {
         Ui.icon(g, "down", x + w - 40 - Ui.width(g, formatRate(engine.downloadRate()), Theme.semibold(12.2f)), y + 25, 15, Theme.ACCENT, 1.8f);
 
         String main, sub; Color mainColor;
-        if (connected) { main = store.data.settings.autoSelectServer ? "Авто · лучший сервер" : (selected == null ? "Соединение защищено" : selected.name); sub = store.data.settings.autoSelectServer ? "urltest выбирает лучший доступный узел" : (selected == null ? "" : selected.server + ":" + selected.port + " · " + selected.protocolLabel()); mainColor = Theme.ACCENT_SECONDARY; }
+        if (connected) { main = store.data.settings.autoSelectServer ? autoSelectionLabel() : (selected == null ? "Соединение защищено" : selected.name); sub = store.data.settings.autoSelectServer ? "авто-выбор · переключается при сбое" : (selected == null ? "" : selected.server + ":" + selected.port + " · " + selected.protocolLabel()); mainColor = Theme.ACCENT_SECONDARY; }
         else if (connecting) { main = ph == Engine.Phase.CONNECTING ? "Подключение…" : "Отключение…"; sub = selected == null ? "" : selected.name; mainColor = Theme.WARNING; }
         else if (ph == Engine.Phase.ERROR) { main = "Ошибка подключения"; sub = engine.error() == null ? "Откройте журнал" : engine.error(); mainColor = Theme.DANGER; }
-        else { main = "Нажмите для подключения"; sub = selected == null ? "Сначала импортируйте подписку или конфиг" : (store.data.settings.autoSelectServer ? "Авто · лучший сервер" : selected.name + " · " + selected.server); mainColor = Theme.TEXT_PRIMARY; }
+        else { main = "Нажмите для подключения"; sub = selected == null ? "Сначала импортируйте подписку или конфиг" : (store.data.settings.autoSelectServer ? autoSelectionLabel() + " · " + selected.server : selected.name + " · " + selected.server); mainColor = Theme.TEXT_PRIMARY; }
         Ui.textCentered(g, Ui.elide(g, main, Theme.bold(19), w - 40), cx, y + h - 71, Theme.bold(19), mainColor);
         Ui.textCentered(g, Ui.elide(g, sub == null ? "" : sub, Theme.regular(11.2f), w - 44), cx, y + h - 40, Theme.regular(11.2f), ph == Engine.Phase.ERROR ? Theme.WARNING : Theme.TEXT_TERTIARY);
         if (store.data.settings.showPacketLoss) {
@@ -1008,13 +1021,12 @@ public final class RootView extends JPanel {
     static String serversCountLabel(int count) { return count + " " + serversWord(count); }
 
     /**
-     * Paints rows for the HOME list: Auto first, then one header per non-empty subscription and
-     * its profiles when expanded. Collapsed groups keep their header but contribute no profile
+     * Paints rows for the HOME list: one header per non-empty subscription and its
+     * profiles when expanded. Auto-select is intentionally not a row (it lives in Experiments). Collapsed groups keep their header but contribute no profile
      * rows, hover rectangles or scroll height. Subscriptions are already in display order.
      */
     static List<HomeRow> buildHomeRows(Models.AppData data, Set<String> collapsed) {
         List<HomeRow> rows = new ArrayList<>();
-        rows.add(new HomeRow(HomeRow.Kind.AUTO, null, null, "auto"));
         if (data == null || data.subscriptions == null) return rows;
         for (int i = 0; i < data.subscriptions.size(); i++) {
             Models.Subscription sub = data.subscriptions.get(i);
@@ -1241,9 +1253,8 @@ public final class RootView extends JPanel {
             try {
                 List<java.util.concurrent.Future<?>> tasks = new ArrayList<>();
                 for (Models.Profile p : snapshot) {
-                    if (!store.data.settings.pingWithoutVpn) break;
                     tasks.add(pool.submit(() -> {
-                        if (!store.data.settings.pingWithoutVpn || store.data.findProfile(p.id) == null) return;
+                        if (store.data.findProfile(p.id) == null) return;
                         Engine.Phase ph = engine.phase();
                         if (ph == Engine.Phase.CONNECTING || ph == Engine.Phase.CONNECTED || ph == Engine.Phase.DISCONNECTING) return;
                         String host = p.server; int port = p.port;
@@ -1286,9 +1297,8 @@ public final class RootView extends JPanel {
             try {
                 List<java.util.concurrent.Future<?>> tasks = new ArrayList<>();
                 for (Models.Profile p : snapshot) {
-                    if (!store.data.settings.pingWithoutVpn) break;
                     tasks.add(pool.submit(() -> {
-                        if (!store.data.settings.pingWithoutVpn || store.data.findProfile(p.id) == null) return;
+                        if (store.data.findProfile(p.id) == null) return;
                         if (engine.phase() != Engine.Phase.CONNECTED) return;
                         Integer ms = clashDelay(p.id);
                         if (ms != null) latency.put(p.id, ms); else { latency.remove(p.id); synchronized (this) { packetProbeFailed++; } }
@@ -1296,6 +1306,7 @@ public final class RootView extends JPanel {
                     }));
                 }
                 for (java.util.concurrent.Future<?> task : tasks) { try { task.get(); } catch (Exception ignored) {} }
+                if (store.data.settings.autoSelectServer) refreshAutoSelectedProfile();
                 if (!quiet) SwingUtilities.invokeLater(() -> toast("Проверка задержки завершена", false));
             } finally { pool.shutdownNow(); pingRunning.set(false); }
         }, "artisha-ping-clash");
@@ -1318,6 +1329,30 @@ public final class RootView extends JPanel {
         } catch (Exception ignored) {
         } finally { if (c != null) c.disconnect(); }
         return null;
+    }
+
+    /**
+     * The local Clash API exposes the node the urltest group currently uses in its `now` field.
+     * Auto-select no longer has its own list row, so this drives the real server name in the hero.
+     */
+    private void refreshAutoSelectedProfile() {
+        if (!store.data.settings.autoSelectServer || engine.phase() != Engine.Phase.CONNECTED) return;
+        java.net.HttpURLConnection c = null;
+        try {
+            c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + engine.clashPort + "/proxies/auto").openConnection();
+            c.setConnectTimeout(700); c.setReadTimeout(900);
+            c.setRequestProperty("Authorization", "Bearer artisha-desktop");
+            if (c.getResponseCode() == 200) {
+                String out = new String(c.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+                Map<String, Object> obj = Json.object(Json.parse(out));
+                String chosen = Json.str(obj.get("now"));
+                if (!chosen.isEmpty() && store.data.findProfile(chosen) != null && !chosen.equals(autoSelectedProfileId)) {
+                    autoSelectedProfileId = chosen;
+                    SwingUtilities.invokeLater(this::repaint);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally { if (c != null) c.disconnect(); }
     }
 
 
@@ -1437,9 +1472,6 @@ public final class RootView extends JPanel {
         Ui.text(g, "ВСЕ СЕРВЕРЫ · " + store.data.allProfiles().size(), x + 4, y + 2, Theme.semibold(9.5f), Theme.TEXT_TERTIARY);
         y += 26;
         int rowH = 54, gap = 4;
-        paintServerRow(g, x, y, cw, rowH, true, null, store.data.settings.autoSelectServer);
-        addScrolledHotspot(x, y, cw, rowH, this::selectAuto);
-        y += rowH + gap;
         for (Models.Profile p : store.data.allProfiles()) {
             paintServerRow(g, x, y, cw, rowH, false, p, !store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId));
             final Models.Profile target = p;
@@ -1543,7 +1575,7 @@ public final class RootView extends JPanel {
         paintToggleRow(g, x + 18, top + 162, cw - 36, "Блокировать рекламу", "Локальный rule-set geosite-ads · только в умном режиме", s.blockAds, true, () -> { store.data.settings.blockAds = !s.blockAds; afterRoutingChange(); });
 
         int cy = top + 252;
-        Ui.fillRound(g, x, cy, cw, 284, 26, Theme.SURFACE);
+        Ui.fillRound(g, x, cy, cw, 226, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, cy, cw, 284, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ПОДКЛЮЧЕНИЕ", x + 2, cy);
         Ui.text(g, "Режим подключения", x + 18, cy + 38, Theme.bold(15), Theme.TEXT_PRIMARY);
@@ -1561,10 +1593,9 @@ public final class RootView extends JPanel {
             addScrolledHotspot(bx, modeY, modeW, 38, () -> selectConnectionMode(mode));
         }
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 18, cy + 142, x + cw - 18, cy + 142);
-        paintToggleRow(g, x + 18, cy + 146, cw - 36, "Авто-выбор лучшего сервера", "urltest · интервал 3 минуты · выбирается по доступности", s.autoSelectServer, true, () -> selectAutoToggle());
-        paintToggleRow(g, x + 18, cy + 204, cw - 36, "Автоподключение при запуске", "Запускать выбранный режим (TUN или системный прокси) при старте приложения", s.autoConnect, true, () -> { store.data.settings.autoConnect = !s.autoConnect; store.save(); repaint(); });
+        paintToggleRow(g, x + 18, cy + 146, cw - 36, "Автоподключение при запуске", "Запускать выбранный режим (TUN или системный прокси) при старте приложения", s.autoConnect, true, () -> { store.data.settings.autoConnect = !s.autoConnect; store.save(); repaint(); });
 
-        int sy = cy + 300;
+        int sy = cy + 242;
         Ui.fillRound(g, x, sy, cw, 162, 26, Theme.SURFACE);
         Ui.strokeRound(g, x, sy, cw, 162, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "СИСТЕМА", x + 2, sy);
@@ -1790,10 +1821,14 @@ public final class RootView extends JPanel {
         scrolls.put(Page.PROCESSES, clamp(sc, 0, maxPageScroll));
     }
 
+    /** Experimental auto-select: flip the opt-in and reconnect immediately when needed. */
     private void selectAutoToggle() {
         Models.Settings s = store.data.settings;
         s.autoSelectServer = !s.autoSelectServer;
+        autoSelectedProfileId = "";
+        lastAutoPingAt = 0L;
         afterRoutingChange();
+        toast(s.autoSelectServer ? "Авто-выбор сервера включён — экспериментальная функция" : "Авто-выбор выключен — используется выбранный сервер", false);
     }
     private void paintLinkRow(Graphics2D g, int x, int y, int w, int h, String icon, String title, String subtitle, String trailing, Runnable action) {
         boolean hover = isHover(x, y, w, h);
@@ -1934,11 +1969,13 @@ public final class RootView extends JPanel {
         int y = 112 - sc;
         Models.Settings s = store.data.settings;
 
-        // Experimental switches live here: packet loss, memory, ping, Zapret, Avalonia and palette.
-        Ui.fillRound(g, x, y, cw, 448, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 448, 26, Theme.OUTLINE_SOFT, 1f);
+        // Experimental switches live here: auto-select, packet loss, memory, ping, Zapret, Avalonia and palette.
+        Ui.fillRound(g, x, y, cw, 510, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 510, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ЭКСПЕРИМЕНТАЛЬНЫЕ ВОЗМОЖНОСТИ", x + 2, y);
         int ry = y + 36;
+        paintToggleRow(g, x + 18, ry, cw - 36, "Авто-выбор сервера", "Экспериментально: выбирает самый быстрый доступный узел по задержке и сам переключается при сбое · ручной выбор выключает режим", s.autoSelectServer, true, this::selectAutoToggle);
+        ry += 62;
         paintToggleRow(g, x + 18, ry, cw - 36, "Пакеты разрыва", "Показывать на главной долю разорванных проверочных пакетов (packet loss)", s.showPacketLoss, true, () -> {
             store.data.settings.showPacketLoss = !store.data.settings.showPacketLoss; store.save(); repaint();
             toast(store.data.settings.showPacketLoss ? "Отображение пакетов разрыва включено" : "Отображение пакетов разрыва выключено", false);
@@ -1978,7 +2015,7 @@ public final class RootView extends JPanel {
             store.data.settings.paletteEnabled = !store.data.settings.paletteEnabled; store.save(); reapplyTheme();
             toast(store.data.settings.paletteEnabled ? "Цветовая палитра включена" : "Возвращена основная палитра Artisha", false);
         });
-        y += 448 + 16;
+        y += 510 + 16;
 
         if (s.paletteEnabled) {
             int pcw = cw;
