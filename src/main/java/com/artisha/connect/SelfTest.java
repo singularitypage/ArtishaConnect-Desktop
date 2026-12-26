@@ -471,6 +471,13 @@ public final class SelfTest {
             check(!animView.needsAnimationFrame(t0), "Connected pulse does not repaint an off-screen hero");
             animStore.data.settings.newYearTheme = true;
             check(animView.needsAnimationFrame(t0), "Enabled snowfall requests 60 fps frames on any page");
+            animView.setSize(1240, 860);
+            paintView(animView);
+            check(animView.garlandBulbCountForTest() >= 18, "New Year garland paints festive bulbs across the header gap");
+            animStore.data.settings.newYearTheme = false;
+            paintView(animView);
+            check(animView.garlandBulbCountForTest() == 0, "Garland disappears with the New Year theme");
+            animStore.data.settings.newYearTheme = true;
             animView.setPage(RootView.Page.LOGS);
             check(!animView.needsAnimationFrame(t0), "Journal page stays out of the 60 fps snow repaint loop");
             animView.setPage(RootView.Page.MORE);

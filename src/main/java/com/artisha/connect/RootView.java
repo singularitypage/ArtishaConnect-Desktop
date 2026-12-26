@@ -111,6 +111,8 @@ public final class RootView extends JPanel {
     private volatile long lastAutoPingAt = 0L;
     /** The node actually picked by the urltest group; empty until the Clash API reports it. */
     private volatile String autoSelectedProfileId = "";
+    /** Number of holiday bulbs painted in the last frame (0 when the New Year theme is off). */
+    private int lastGarlandBulbCount;
     private static final long PING_AUTO_INTERVAL_MS = 15_000L;
     private volatile String toast;
     private long toastUntil;
@@ -226,7 +228,7 @@ public final class RootView extends JPanel {
                 } catch (Throwable ignored) {}
             }, 600, 1000, TimeUnit.MILLISECONDS);
             // One 60 fps animation clock. It paints only when something visible actually moves:
-            // the hero ring/pulse on HOME, snowfall (when enabled), or a toast fade. A static
+            // the hero ring/pulse on HOME, snowfall/garland (when enabled), or a toast fade. A static
             // page, a hidden window and a minimized window perform zero animation paints.
             timer = new Timer(FRAME_DELAY_MS, e -> tickAnimation());
             timer.start();
@@ -237,7 +239,7 @@ public final class RootView extends JPanel {
     boolean needsAnimationFrame(long now) {
         if (toast != null && now <= toastUntil && now >= toastShownAt
                 && (now - toastShownAt < TOAST_FADE_IN_MS || toastUntil - now < TOAST_FADE_OUT_MS)) return true;
-        // The journal can contain thousands of wrapped lines. Snow stays as a static overlay there;
+        // The journal can contain thousands of wrapped lines. Snow and garland stay as static overlays there;
         // scrolling still repaints it, but the 60 fps animation clock must not reflow the whole list.
         if (page == Page.LOGS) return false;
         if (snowActive()) return true;
@@ -472,6 +474,7 @@ public final class RootView extends JPanel {
         if (getWidth() <= 0 || getHeight() <= 0) return;
         hotspots.clear();
         maxPageScroll = 0; homeServerMax = 0;
+        lastGarlandBulbCount = 0;
         headerStatusBounds.setBounds(0, 0, 0, 0); betaBadgeBounds.setBounds(0, 0, 0, 0);
         Graphics2D g = (Graphics2D) graphics.create();
         Ui.antialias(g);
@@ -496,6 +499,7 @@ public final class RootView extends JPanel {
         } finally { content.dispose(); }
         paintSidebar(g);
         paintSnow(g);
+        paintGarland(g);
         paintUpdateStatusBar(g);
         paintToast(g);
         paintWindowControls(g);
@@ -621,6 +625,16 @@ public final class RootView extends JPanel {
             }
         }
     }
+
+    /** Painted right below the header copy, in the free gap above the HOME cards. */
+    private void paintGarland(Graphics2D g) {
+        if (!snowActive()) return;
+        float elapsed = (System.nanoTime() - startNanos) / 1_000_000_000f;
+        lastGarlandBulbCount = Garland.paint(g, getWidth(), elapsed);
+    }
+
+    /** Test hook for the painted holiday garland. */
+    int garlandBulbCountForTest() { return lastGarlandBulbCount; }
 
     private float toastOpacity(String text, long now) {
         if (text == null) return 0f;
