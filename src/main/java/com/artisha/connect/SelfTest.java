@@ -116,6 +116,26 @@ public final class SelfTest {
             else check(Files.isExecutable(CoreService.singBoxExe()), "Linux sing-box binary is bundled and executable");
             settings.processRules.clear();
 
+            // Country flags: emoji and country names resolve to bundled offline PNG assets.
+            CountryFlags.Flag fiFlag = CountryFlags.flagFor("🇫🇮 Быстрый узел");
+            check(fiFlag != null && "FI".equals(fiFlag.code) && "Быстрый узел".equals(fiFlag.displayName), "Flag emoji resolves to country code and clean profile title");
+            check(CountryFlags.hasImage("FI") && CountryFlags.hasImage("RU"), "Bundled country flag PNGs load offline");
+            CountryFlags.Flag byName = CountryFlags.flagFor("Финляндия · Хельсинки");
+            check(byName != null && "FI".equals(byName.code), "Country name resolves to its flag");
+            check("Обычный сервер".equals(CountryFlags.displayName("Обычный сервер")) && CountryFlags.flagFor("Обычный сервер") == null, "Profile without a country stays unchanged");
+            BufferedImage flagShot = new BufferedImage(48, 48, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D flagGraphics = flagShot.createGraphics();
+            Ui.antialias(flagGraphics);
+            boolean flagDrawn = CountryFlags.drawTile(flagGraphics, "FI", 7, 4, 34);
+            flagGraphics.dispose();
+            boolean flagVisible = false; for (int yy = 4; yy < 38 && !flagVisible; yy++) for (int xx = 7; xx < 41; xx++) if ((flagShot.getRGB(xx, yy) >>> 24) > 0) { flagVisible = true; break; }
+            check(flagDrawn && flagVisible, "Country flag tile renders into the profile row");
+
+            // Linux TUN elevation must show a polkit/sudo window and keep the user profile paths.
+            List<String> elevation = LinuxElevation.pkexecCommand("/usr/bin/pkexec", "/opt/artisha-connect/bin/Artisha Connect");
+            check(elevation.get(0).equals("/usr/bin/pkexec") && elevation.contains("/usr/bin/env") && elevation.get(elevation.size() - 1).equals("/opt/artisha-connect/bin/Artisha Connect"), "Linux TUN elevation launches through pkexec and the real launcher");
+            check(elevation.contains("XDG_CONFIG_HOME=" + Platform.xdgConfigHome()) && elevation.contains("XDG_DATA_HOME=" + Platform.xdgDataHome()), "Elevated Linux process keeps the user's XDG profile directories");
+
             // Import + persistence roundtrip
             Models.Subscription sub = ImportService.importInput(link, "SelfTest");
             check(sub.profiles.size() == 1 && "SelfTest".equals(sub.title) && sub.local, "ImportService local import");

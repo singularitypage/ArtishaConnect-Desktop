@@ -573,10 +573,10 @@ public final class RootView extends JPanel {
         String stTitle, stSub; Color stColor;
         Models.Profile selected = engine.connectedProfileId().isEmpty() ? store.data.selectedProfile() : store.data.findProfile(engine.connectedProfileId());
         String protocolName = selected == null || selected.protocolLabel().isEmpty() ? "" : " · " + selected.protocolLabel();
-        if (ph == Engine.Phase.CONNECTED) { stTitle = "Подключено" + protocolName; stSub = selected == null ? "Системный прокси" : selected.name; stColor = Theme.CONNECTED; }
-        else if (ph == Engine.Phase.CONNECTING) { stTitle = "Подключение…" + protocolName; stSub = selected == null ? "" : selected.name; stColor = Theme.WARNING; }
+        if (ph == Engine.Phase.CONNECTED) { stTitle = "Подключено" + protocolName; stSub = selected == null ? "Системный прокси" : CountryFlags.displayName(selected.name); stColor = Theme.CONNECTED; }
+        else if (ph == Engine.Phase.CONNECTING) { stTitle = "Подключение…" + protocolName; stSub = selected == null ? "" : CountryFlags.displayName(selected.name); stColor = Theme.WARNING; }
         else if (ph == Engine.Phase.ERROR) { stTitle = "Ошибка"; stSub = engine.error() == null ? "Проверьте журнал" : engine.error(); stColor = Theme.DANGER; }
-        else { stTitle = "Отключено" + protocolName; stSub = selected == null ? "Профиль не выбран" : selected.name; stColor = Theme.TEXT_TERTIARY; }
+        else { stTitle = "Отключено" + protocolName; stSub = selected == null ? "Профиль не выбран" : CountryFlags.displayName(selected.name); stColor = Theme.TEXT_TERTIARY; }
         Ui.fillRound(g, 16, 460, 204, 88, 18, Theme.SURFACE);
         Ui.strokeRound(g, 16, 460, 204, 88, 18, Theme.OUTLINE_SOFT, 1f);
         g.setColor(stColor); g.fill(new Ellipse2D.Float(30, 478, 8, 8));
@@ -700,7 +700,7 @@ public final class RootView extends JPanel {
     /** Label for experimental auto mode. Shows the real chosen node when known. */
     private String autoSelectionLabel() {
         Models.Profile chosen = store.data.findProfile(autoSelectedProfileId);
-        return chosen == null ? "Авто-выбор" : "Авто-выбор · " + chosen.name;
+        return chosen == null ? "Авто-выбор" : "Авто-выбор · " + CountryFlags.displayName(chosen.name);
     }
 
     private String headerStatusLabel() {
@@ -902,10 +902,10 @@ public final class RootView extends JPanel {
 
         String main, sub; Color mainColor;
         if (connected) { main = store.data.settings.autoSelectServer ? autoSelectionLabel() : (selected == null ? "Соединение защищено" : selected.name); sub = store.data.settings.autoSelectServer ? "авто-выбор · переключается при сбое" : (selected == null ? "" : selected.server + ":" + selected.port + " · " + selected.protocolLabel()); mainColor = Theme.ACCENT_SECONDARY; }
-        else if (connecting) { main = ph == Engine.Phase.CONNECTING ? "Подключение…" : "Отключение…"; sub = selected == null ? "" : selected.name; mainColor = Theme.WARNING; }
+        else if (connecting) { main = ph == Engine.Phase.CONNECTING ? "Подключение…" : "Отключение…"; sub = selected == null ? "" : CountryFlags.displayName(selected.name); mainColor = Theme.WARNING; }
         else if (ph == Engine.Phase.ERROR) { main = "Ошибка подключения"; sub = engine.error() == null ? "Откройте журнал" : engine.error(); mainColor = Theme.DANGER; }
-        else { main = "Нажмите для подключения"; sub = selected == null ? "Сначала импортируйте подписку или конфиг" : (store.data.settings.autoSelectServer ? autoSelectionLabel() + " · " + selected.server : selected.name + " · " + selected.server); mainColor = Theme.TEXT_PRIMARY; }
-        Ui.textCentered(g, Ui.elide(g, main, Theme.bold(19), w - 40), cx, y + h - 71, Theme.bold(19), mainColor);
+        else { main = "Нажмите для подключения"; sub = selected == null ? "Сначала импортируйте подписку или конфиг" : (store.data.settings.autoSelectServer ? autoSelectionLabel() + " · " + selected.server : CountryFlags.displayName(selected.name) + " · " + selected.server); mainColor = Theme.TEXT_PRIMARY; }
+        paintHeroName(g, main, cx, y + h - 71, Theme.bold(19), mainColor, w - 40);
         Ui.textCentered(g, Ui.elide(g, sub == null ? "" : sub, Theme.regular(11.2f), w - 44), cx, y + h - 40, Theme.regular(11.2f), ph == Engine.Phase.ERROR ? Theme.WARNING : Theme.TEXT_TERTIARY);
         if (store.data.settings.showPacketLoss) {
             String loss = packetProbeTotal > 0 ? Math.round(100f * packetProbeFailed / packetProbeTotal) + "%" : "—";
@@ -917,15 +917,40 @@ public final class RootView extends JPanel {
         if (engine.isActive()) { engine.disconnectAsync(); return; }
         if (store.data.selectedProfile() == null) { toast("Сначала добавьте подписку или выберите профиль", true); if (host != null) host.openImport(); return; }
         if ("TUN".equalsIgnoreCase(store.data.settings.connectionMode) && !Engine.isElevated()) {
-            int ans = javax.swing.JOptionPane.showConfirmDialog(this,
-                "Для TUN-режима нужны права администратора. Перезапустить Artisha Connect от имени администратора?\nБез TUN Discord screen share, голос и игры с UDP работать не будут.",
+            boolean linux = Platform.isLinux();
+            String message = linux
+                ? "Для TUN-режима Artisha Connect нужны права root.\n\nОткрыть системное окно запроса пароля sudo и перезапустить приложение с TUN-режимом?"
+                : "Для TUN-режима нужны права администратора. Перезапустить Artisha Connect от имени администратора?\nБез TUN Discord screen share, голос и игры с UDP работать не будут.";
+            int ans = javax.swing.JOptionPane.showConfirmDialog(this, message,
                 "Artisha Connect · TUN-режим", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
             if (ans == javax.swing.JOptionPane.YES_OPTION) {
-                if (relaunchElevated()) { if (host != null) host.exit(); else System.exit(0); }
+                if (relaunchElevated()) {
+                    if (linux) SingleInstance.close();
+                    if (host != null) host.exit(); else System.exit(0);
+                } else if (linux) {
+                    toast("Не удалось запросить права root: " + LinuxElevation.lastError(), true);
+                }
             }
             return;
         }
         engine.connectAsync();
+    }
+
+    /** Hero title with a real country flag instead of an unsupported flag emoji. */
+    private void paintHeroName(Graphics2D g, String text, float cx, float top, Font font, Color color, float maxWidth) {
+        CountryFlags.Flag flag = CountryFlags.flagFor(text);
+        String label = flag == null ? (text == null ? "" : text) : flag.displayName;
+        if (flag != null && CountryFlags.hasImage(flag.code)) {
+            float flagH = font.getSize2D() * 0.86f;
+            float flagW = CountryFlags.inlineWidth(flag.code, flagH);
+            String elided = Ui.elide(g, label, font, Math.max(40f, maxWidth - flagW - 8f));
+            float tw = Ui.width(g, elided, font);
+            float x = cx - (flagW + 8f + tw) / 2f;
+            CountryFlags.drawInline(g, flag.code, x, top + font.getSize2D() * 0.60f, flagH);
+            Ui.text(g, elided, x + flagW + 8f, top, font, color);
+        } else {
+            Ui.textCentered(g, Ui.elide(g, label, font, maxWidth), cx, top, font, color);
+        }
     }
 
     private void paintCardBase(Graphics2D g, int x, int y, int w, int h, double radius) {
@@ -1189,10 +1214,15 @@ public final class RootView extends JPanel {
         Shape shape = Ui.roundRect(x, y, w, h, 15);
         if (selected) { Ui.fillRound(g, x, y, w, h, 15, Theme.alpha(Theme.ACCENT, 0.10f)); Ui.strokeRound(g, x, y, w, h, 15, Theme.alpha(Theme.ACCENT, 0.35f), 1f); }
         else if (hover) Ui.fillRound(g, x, y, w, h, 15, Theme.alpha(Theme.SURFACE_HIGH, 0.55f));
-        Ui.fillRound(g, x + 10, y + (h - 34) / 2f, 34, 34, 11, auto ? Theme.alpha(Theme.ACCENT, 0.18f) : Theme.SURFACE_HIGH);
-        if (auto) Ui.icon(g, "bolt", x + 18, y + (h - 18) / 2f, 18, Theme.ACCENT_SECONDARY, 1.2f);
-        else Ui.textCentered(g, p.protocolShort(), x + 27, y + (h - 11) / 2f - 1, Theme.bold(8.4f), Theme.ACCENT_SECONDARY);
-        String title = auto ? "Авто · лучший сервер" : p.name;
+        CountryFlags.Flag flag = auto ? null : CountryFlags.flagFor(p.name);
+        if (auto) {
+            Ui.fillRound(g, x + 10, y + (h - 34) / 2f, 34, 34, 11, Theme.alpha(Theme.ACCENT, 0.18f));
+            Ui.icon(g, "bolt", x + 18, y + (h - 18) / 2f, 18, Theme.ACCENT_SECONDARY, 1.2f);
+        } else if (flag == null || !CountryFlags.drawTile(g, flag.code, x + 10, y + (h - 34) / 2f, 34)) {
+            Ui.fillRound(g, x + 10, y + (h - 34) / 2f, 34, 34, 11, Theme.SURFACE_HIGH);
+            Ui.textCentered(g, p.protocolShort(), x + 27, y + (h - 11) / 2f - 1, Theme.bold(8.4f), Theme.ACCENT_SECONDARY);
+        }
+        String title = auto ? "Авто · лучший сервер" : (flag == null ? p.name : flag.displayName);
         String sub = auto ? "Выбирает лучший узел автоматически" : p.hostLine() + " · " + p.subtitle();
         int textX = x + 54; int rightReserve = 122;
         Ui.text(g, Ui.elide(g, title, Theme.semibold(13.2f), w - 54 - rightReserve), textX, y + 8, Theme.semibold(13.2f), Theme.TEXT_PRIMARY);
@@ -1636,8 +1666,25 @@ public final class RootView extends JPanel {
         if (mode == null) return;
         if (mode.equalsIgnoreCase(store.data.settings.connectionMode)) return;
         if ("TUN".equals(mode) && !Engine.isElevated()) {
-            if (!Platform.isWindows()) {
-                toast("TUN-режим требует прав root. Запустите Artisha Connect через sudo и выберите TUN заново.", true);
+            if (Platform.isLinux()) {
+                int ans = javax.swing.JOptionPane.showConfirmDialog(this,
+                    "TUN-режим направляет весь трафик компьютера через VPN-интерфейс и требует прав root.\n\nОткрыть системное окно запроса пароля sudo и перезапустить Artisha Connect с TUN-режимом?",
+                    "Artisha Connect · TUN-режим", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
+                if (ans == javax.swing.JOptionPane.YES_OPTION) {
+                    store.data.settings.connectionMode = "TUN";
+                    store.save();
+                    if (relaunchElevated()) {
+                        SingleInstance.close();
+                        if (host != null) host.exit(); else System.exit(0);
+                    } else {
+                        store.data.settings.connectionMode = "PROXY";
+                        store.save();
+                        repaint();
+                        toast("Не удалось запросить права root: " + LinuxElevation.lastError(), true);
+                    }
+                } else {
+                    toast("TUN-режим требует прав root — оставлен системный прокси", true);
+                }
                 return;
             }
             int ans = javax.swing.JOptionPane.showConfirmDialog(this,
@@ -1664,6 +1711,11 @@ public final class RootView extends JPanel {
     }
 
     private boolean relaunchElevated() {
+        if (Platform.isLinux()) {
+            boolean ok = LinuxElevation.relaunch();
+            if (ok) store.addLog(1, "Запрошен перезапуск с правами root (pkexec/sudo) — ожидайте системное окно ввода пароля");
+            return ok;
+        }
         try {
             String exe = System.getProperty("jpackage.app-path", "").trim();
             if (exe.isEmpty()) exe = ProcessHandle.current().info().command().orElse("");
@@ -2268,7 +2320,7 @@ public final class RootView extends JPanel {
             "sing-box: " + CoreService.singBoxVersion() + "\n" +
             "Состояние: " + engine.phase() + (engine.error() == null ? "" : " · " + engine.error()) + "\n" +
             "Профилей: " + store.data.allProfiles().size() + "\n" +
-            "Выбрано: " + (selected == null ? "—" : selected.name + " · " + selected.type + " · " + selected.server + ":" + selected.port) + "\n" +
+            "Выбрано: " + (selected == null ? "—" : CountryFlags.displayName(selected.name) + " · " + selected.type + " · " + selected.server + ":" + selected.port) + "\n" +
             "Маршрутизация: " + store.data.settings.routingMode + " · autoSelect=" + store.data.settings.autoSelectServer + " · bypassRu=" + store.data.settings.bypassRu + " · blockAds=" + store.data.settings.blockAds + "\n" +
             "Режим: " + SystemProxy.describeMode(2080) + "\n";
         copyToClipboard(CoreService.redact(text));

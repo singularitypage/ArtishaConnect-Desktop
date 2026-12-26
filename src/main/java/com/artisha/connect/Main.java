@@ -9,6 +9,7 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         if (args != null && args.length > 0) {
+            if ("--askpass".equals(args[0])) { Askpass.run(); return; }
             if ("--self-test".equals(args[0])) {
                 int code = SelfTest.run();
                 System.exit(code);
