@@ -196,7 +196,12 @@ public final class RootView extends JPanel {
         lastEnginePhase = engine.phase();
         engine.addListener(() -> {
             Engine.Phase nowPhase = engine.phase();
-            if (nowPhase != lastEnginePhase) { lastEnginePhase = nowPhase; phaseStartNanos = System.nanoTime(); lastAutoPingAt = 0L; if (nowPhase != Engine.Phase.CONNECTED) autoSelectedProfileId = ""; }
+            Engine.Phase previousPhase = lastEnginePhase;
+            if (nowPhase != previousPhase) { lastEnginePhase = nowPhase; phaseStartNanos = System.nanoTime(); lastAutoPingAt = 0L; if (nowPhase != Engine.Phase.CONNECTED) autoSelectedProfileId = ""; }
+            if (nowPhase == Engine.Phase.ERROR && previousPhase != Engine.Phase.ERROR) {
+                String message = engine.error();
+                if (message != null && !message.isBlank()) SwingUtilities.invokeLater(() -> toast(message, true));
+            }
             if (live) SwingUtilities.invokeLater(() -> { if (isShowing()) repaint(); });
         });
         memoryExecutor = Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "artisha-memory"); t.setDaemon(true); return t; });

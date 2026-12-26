@@ -99,6 +99,20 @@ public final class SelfTest {
             check(tunConfig.contains("\"mtu\": 1400"), "TUN config uses Windows-safe UDP MTU 1400");
             check(tunConfig.contains("\"stack\": \"system\""), "Windows TUN uses native system stack for stable UDP/WebRTC");
             check(tunConfig.contains("\"strategy\": \"ipv4_only\"") && tunConfig.contains("\"::/0\""), "Windows TUN rejects broken IPv6 path and resolves IPv4-only");
+            Map<String,Object> tunParsed = Json.object(Json.parse(tunConfig));
+            Map<String,Object> tunInbound = Json.object(Json.array(tunParsed.get("inbounds")).get(0));
+            check("artisha-tun".equals(tunInbound.get("interface_name")), "TUN uses a distinctive Artisha interface name");
+            check(Json.array(tunInbound.get("address")).contains("172.30.0.1/30"), "TUN uses 172.30.0.1/30 instead of the collision-prone 172.19 subnet");
+            List<NetworkGuard.TunAdapter> sampleAdapters = NetworkGuard.parseAdapters(
+                    "throne-tun\tsing-tun Tunnel\tWintun Userspace Tunnel\t21\n" +
+                    "Ethernet 2\tRealtek Gaming GbE Family Controller\tRealtek Gaming GbE Family Controller\t5\n" +
+                    "artisha-tun\tsing-tun Tunnel\tWintun Userspace Tunnel\t22\n");
+            List<NetworkGuard.TunAdapter> sampleConflicts = NetworkGuard.conflicts(sampleAdapters);
+            check(sampleConflicts.size() == 1 && "throne-tun".equals(sampleConflicts.get(0).name), "TUN conflict detector finds another active Wintun adapter");
+            check(NetworkGuard.conflictMessage(sampleConflicts).contains("Throne") && NetworkGuard.conflictMessage(sampleConflicts).contains("ThroneCore.exe"), "TUN conflict message names the culprit and what to close");
+            check(NetworkGuard.conflicts(NetworkGuard.parseAdapters("artisha-tun\tsing-tun Tunnel\tWintun Userspace Tunnel\t22\nEthernet 2\tRealtek Ethernet\tRealtek Ethernet\t5\n")).isEmpty(), "TUN conflict detector ignores its own artisha-tun and physical Ethernet adapters");
+            check(ConnectionProbe.isSuccess(204) && !ConnectionProbe.isSuccess(200) && !ConnectionProbe.isSuccess(503), "Post-connect health probe accepts only HTTP 204");
+            check(ConnectionProbe.timeoutMessage(true).contains("проверка интернета") && ConnectionProbe.timeoutMessage(true).contains("конфликт"), "Failed health probe has a clear conflict/timeout message");
             Path tunFile = tmp.resolve("engine-tun.json"); Files.writeString(tunFile, tunConfig, StandardCharsets.UTF_8);
             Process tunCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", tunFile.toString()).redirectErrorStream(true).start();
             String tunOut = new String(tunCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

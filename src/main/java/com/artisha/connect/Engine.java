@@ -177,6 +177,8 @@ public final class Engine {
             try {
                 Models.Profile selected = store.data.selectedProfile();
                 if (selected == null) throw new IllegalStateException("Сначала добавьте подписку или выберите профиль");
+                boolean tun = "TUN".equalsIgnoreCase(store.data.settings.connectionMode);
+                if (tun && Platform.isWindows()) NetworkGuard.requireNoConflictingTun();
                 if (store.data.settings.pauseZapret) {
                     boolean paused = zapretGuard.suspendForVpn();
                     if (paused) store.addLog(1, "Zapret приостановлен на время VPN");
@@ -193,7 +195,6 @@ public final class Engine {
                     int busyPort = portOpen(mixedPort) ? mixedPort : clashPort;
                     throw new IllegalStateException("Локальный порт " + busyPort + " уже занят. Закройте другой VPN/прокси (например, Throne) или повторите через пару секунд.");
                 }
-                boolean tun = "TUN".equalsIgnoreCase(store.data.settings.connectionMode);
                 if (tun && !isElevated()) throw new IllegalStateException(Platform.isWindows()
                         ? "TUN-режим требует прав администратора. Запустите Artisha Connect от имени администратора или выберите «Системный прокси» в разделе «Защита»."
                         : "TUN-режим требует прав root. Запустите Artisha Connect через sudo или выберите «Системный прокси» в разделе «Защита».");
@@ -249,6 +250,7 @@ public final class Engine {
                     if (!proxyOk && Platform.isWindows()) throw new IllegalStateException("Не удалось включить системный прокси Windows");
                     if (!proxyOk) store.addLog(2, "Системный прокси не настроен автоматически; локальный прокси работает на 127.0.0.1:" + mixedPort);
                 }
+                waitForInternet(tun, p);
                 downloadTotal = 0; uploadTotal = 0; downloadBytesPerSec = 0; uploadBytesPerSec = 0;
                 connectedProfileId = selected.id;
                 connectedAt = System.currentTimeMillis();
@@ -300,6 +302,26 @@ public final class Engine {
         process = null;
         try { zapretGuard.restore(); } catch (Exception ignored) {}
         }
+    }
+
+    /**
+     * sing-box can report "started" while real traffic still times out (a competing TUN or a dead
+     * outbound). Do a real HTTP 204 request through the new tunnel/proxy before exposing the
+     * green CONNECTED state; on failure the caller rolls the process and routes back.
+     */
+    private void waitForInternet(boolean tun, Process p) {
+        long started = System.currentTimeMillis();
+        store.addLog(1, "Проверка интернета через " + (tun ? "TUN" : "локальный прокси") + "…");
+        while (System.currentTimeMillis() - started < 8000) {
+            if (p != null && !p.isAlive()) throw new IllegalStateException("sing-box завершился во время проверки соединения: " + lastLines());
+            if (ConnectionProbe.check(tun, mixedPort, 2500)) {
+                store.addLog(1, "Проверка интернета пройдена за " + (System.currentTimeMillis() - started) + " мс");
+                return;
+            }
+            try { Thread.sleep(250); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Проверка соединения прервана"); }
+        }
+        throw new IllegalStateException(ConnectionProbe.timeoutMessage(tun));
     }
 
     private void startStats() {

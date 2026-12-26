@@ -199,6 +199,10 @@ public final class CoreService {
                 // sing-box recommends the native system stack for Windows; it also gets
                 // endpoint-independent UDP NAT by default in 1.14.
                 inbound.put("stack", "system");
+                // Use a distinctive Artisha subnet and interface name so another sing-box/Wintun
+                // client (Throne defaults to 172.19.0.1/tun0) cannot collide with this interface.
+                inbound.put("interface_name", NetworkGuard.OWN_TUN_NAME);
+                inbound.put("address", List.of("172.30.0.1/30", "fd72:6973:6861:1::1/126"));
             }
         }
         ensureUdpPacketEncoding(config);
