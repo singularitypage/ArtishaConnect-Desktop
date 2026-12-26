@@ -12,3 +12,6 @@ experimental/avalonia/obj/
 experimental/avalonia/native/target/
 experimental/avalonia/dist/
 experimental/avalonia/.vs/
+
+__pycache__/
+*.pyc
