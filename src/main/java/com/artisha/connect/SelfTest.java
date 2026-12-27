@@ -396,6 +396,14 @@ public final class SelfTest {
             check("ga-2".equals(groupStore.data.settings.selectedProfileId) && !groupStore.data.settings.autoSelectServer,
                 "Clicking a profile row still selects that server after group toggling");
 
+            // A completed ping that returns no delay must be distinguishable from “not measured yet”.
+            groupView.setLatencyUnavailableForDemo("ga-2");
+            check(groupView.isLatencyUndefinedForTest("ga-2") && !groupView.isLatencyUndefinedForTest("ga-1"),
+                    "Failed ping marks only the affected server as undefined so the row can paint its red cross");
+            groupView.setLatencyForDemo("ga-2", 80);
+            check(!groupView.isLatencyUndefinedForTest("ga-2") && 80 == groupView.latencyForTest("ga-2"),
+                    "A successful subsequent ping clears the undefined cross and restores the delay badge");
+
             // Context-menu targeting (right click) and persistent per-profile removal.
             Rectangle ctxGa = groupView.homeProfileRowBoundsForTest("ga-1");
             Rectangle ctxGroup = groupView.homeGroupHeaderBoundsForTest("group-a");

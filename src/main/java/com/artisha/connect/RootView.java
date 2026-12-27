@@ -107,6 +107,8 @@ public final class RootView extends JPanel {
     private int windowResizeStartX, windowResizeStartY;
     private MemoryMonitor.Snapshot memory;
     private final Map<String, Integer> latency = new ConcurrentHashMap<>();
+    /** IDs whose last ping check definitely did not return a result (render a red cross, not blank). */
+    private final Set<String> latencyFailed = ConcurrentHashMap.newKeySet();
     private final java.util.concurrent.atomic.AtomicBoolean pingRunning = new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile long lastAutoPingAt = 0L;
     /** The node actually picked by the urltest group; empty until the Clash API reports it. */
@@ -348,7 +350,10 @@ public final class RootView extends JPanel {
     }
     public Page page() { return page; }
     public void setMemorySnapshot(MemoryMonitor.Snapshot s) { this.memory = s; }
-    public void setLatencyForDemo(String id, int ms) { latency.put(id, ms); }
+    public void setLatencyForDemo(String id, int ms) { latency.put(id, ms); latencyFailed.remove(id); }
+    public void setLatencyUnavailableForDemo(String id) { latency.remove(id); latencyFailed.add(id); }
+    boolean isLatencyUndefinedForTest(String id) { return latencyFailed.contains(id); }
+    Integer latencyForTest(String id) { return latency.get(id); }
     public void setProcessesForDemo(List<String> names) { synchronized (activeProcesses) { activeProcesses.clear(); activeProcesses.addAll(names); } processesRefreshedAt = System.currentTimeMillis(); }
     public void toast(String text, boolean error) {
         long now = System.currentTimeMillis();
@@ -1232,6 +1237,14 @@ public final class RootView extends JPanel {
         Ui.textRight(g, text, right - 42 - 9, y + (h - 19) / 2f, Theme.semibold(10.4f), Theme.CONNECTED);
     }
 
+    /** Shown only after a completed ping round returned no result for this server. */
+    private void paintUndefinedLatencyPill(Graphics2D g, int right, int y, int h) {
+        int w = 30;
+        int px = right - w - 42;
+        Ui.fillRound(g, px, y + (h - 24) / 2f, w, 24, 12, Theme.alpha(Theme.DANGER, 0.12f));
+        Ui.icon(g, "close", px + (w - 12) / 2f, y + (h - 12) / 2f, 12f, Theme.DANGER, 1.9f);
+    }
+
     private Integer bestLatency() {
         Integer best = null;
         // Only current profiles count: after a subscription refresh/removal old latency entries
@@ -1248,6 +1261,7 @@ public final class RootView extends JPanel {
         java.util.Set<String> ids = new java.util.HashSet<>();
         for (Models.Profile p : store.data.allProfiles()) ids.add(p.id);
         latency.keySet().removeIf(id -> !ids.contains(id));
+        latencyFailed.removeIf(id -> !ids.contains(id));
     }
 
     private void selectProfile(String id) {
@@ -1298,8 +1312,10 @@ public final class RootView extends JPanel {
                         try (Socket s = new Socket()) {
                             s.connect(new java.net.InetSocketAddress(host, port), 1300);
                             latency.put(p.id, (int) Math.max(1, (System.nanoTime() - started) / 1_000_000));
+                            latencyFailed.remove(p.id);
                         } catch (Exception e) {
                             latency.remove(p.id);
+                            latencyFailed.add(p.id);
                             synchronized (this) { packetProbeFailed++; }
                         }
                         SwingUtilities.invokeLater(this::repaint);
@@ -1337,7 +1353,7 @@ public final class RootView extends JPanel {
                         if (store.data.findProfile(p.id) == null) return;
                         if (engine.phase() != Engine.Phase.CONNECTED) return;
                         Integer ms = clashDelay(p.id);
-                        if (ms != null) latency.put(p.id, ms); else { latency.remove(p.id); synchronized (this) { packetProbeFailed++; } }
+                        if (ms != null) { latency.put(p.id, ms); latencyFailed.remove(p.id); } else { latency.remove(p.id); latencyFailed.add(p.id); synchronized (this) { packetProbeFailed++; } }
                         SwingUtilities.invokeLater(this::repaint);
                     }));
                 }
@@ -2146,7 +2162,7 @@ public final class RootView extends JPanel {
         paintToggleRow(g, x + 18, ry, cw - 36, "Пинг без VPN", "Показывать задержку серверов сразу при запуске, даже если VPN ещё выключен · обновление каждые 15 секунд", s.pingWithoutVpn, true, () -> {
             store.data.settings.pingWithoutVpn = !store.data.settings.pingWithoutVpn; store.save();
             if (store.data.settings.pingWithoutVpn) { lastAutoPingAt = 0L; startPing(true); }
-            else { latency.clear(); packetProbeTotal = 0; packetProbeFailed = 0; }
+            else { latency.clear(); latencyFailed.clear(); packetProbeTotal = 0; packetProbeFailed = 0; }
             repaint(); toast(store.data.settings.pingWithoutVpn ? "Пинг без VPN включён" : "Пинг без VPN выключен", false);
         });
         ry += 62;
