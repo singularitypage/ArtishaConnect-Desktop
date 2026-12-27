@@ -115,4 +115,28 @@ public final class Store {
         }
         save();
     }
+
+    /**
+     * Removes exactly one profile from its subscription. The new hidden-profile tombstone keeps
+     * it gone after the next subscription refresh (which would otherwise rebuild the full list).
+     * The rest of the subscription stays intact; the selected profile moves to the next available
+     * one if the removed row was selected.
+     */
+    public boolean removeProfile(String profileId) {
+        if (profileId == null || profileId.isEmpty()) return false;
+        for (Models.Subscription sub : data.subscriptions) {
+            Models.Profile found = null;
+            for (Models.Profile p : sub.profiles) if (profileId.equals(p.id)) { found = p; break; }
+            if (found == null) continue;
+            sub.profiles.remove(found);
+            if (!sub.hiddenProfileIds.contains(profileId)) sub.hiddenProfileIds.add(profileId);
+            if (profileId.equals(data.settings.selectedProfileId)) {
+                Models.Profile next = data.selectedProfile();
+                data.settings.selectedProfileId = next == null ? "" : next.id;
+            }
+            save();
+            return true;
+        }
+        return false;
+    }
 }

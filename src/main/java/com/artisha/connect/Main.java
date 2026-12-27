@@ -43,6 +43,13 @@ public final class Main {
         if (args != null) for (String arg : args) if ("--autostart".equals(arg)) autoStartLaunch = true;
         if (autoStartLaunch) { if (SingleInstance.exists()) return; }
         else if (SingleInstance.notifyExisting()) return;
+        // Packaged Windows launcher has requireAdministrator in its manifest. If an internal test or
+        // another launcher started this process non-elevated, self-elevate before any UI or Engine is
+        // created; the non-elevated process exits so the selected TUN/UDP mode is applied by the
+        // elevated instance without an in-app restart dialog.
+        if (Platform.isWindows() && !Engine.isElevated() && !WindowsElevation.launcherPath().isEmpty()) {
+            if (WindowsElevation.relaunch(args)) return;
+        }
         final boolean startHidden = autoStartLaunch;
         SwingUtilities.invokeLater(() -> {
             try {

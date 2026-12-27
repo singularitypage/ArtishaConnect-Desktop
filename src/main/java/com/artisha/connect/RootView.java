@@ -168,6 +168,7 @@ public final class RootView extends JPanel {
                 hoverPoint = new Point(-1, -1); setCursor(Cursor.getDefaultCursor()); repaint();
             }
             @Override public void mousePressed(MouseEvent e) {
+                if (e.isPopupTrigger()) { showContextMenu(e); return; }
                 if (e.getButton() != MouseEvent.BUTTON1) return;
                 if (beginWindowResize(e)) return;
                 if (!handleHotspotClick(e.getX(), e.getY())) beginWindowDrag(e);
@@ -180,6 +181,7 @@ public final class RootView extends JPanel {
                 }
             }
             @Override public void mouseReleased(MouseEvent e) {
+                if (e.isPopupTrigger()) { showContextMenu(e); return; }
                 if (!windowDragActive && !windowResizeActive) return;
                 windowDragActive = false; windowResizeActive = false; windowResizeEdges = 0;
                 hoverPoint = e.getPoint(); updateCursor(); repaint();
@@ -921,23 +923,8 @@ public final class RootView extends JPanel {
     private void powerAction() {
         if (engine.isActive()) { engine.disconnectAsync(); return; }
         if (store.data.selectedProfile() == null) { toast("Сначала добавьте подписку или выберите профиль", true); if (host != null) host.openImport(); return; }
-        if ("TUN".equalsIgnoreCase(store.data.settings.connectionMode) && !Engine.isElevated()) {
-            boolean linux = Platform.isLinux();
-            String message = linux
-                ? "Для TUN-режима Artisha Connect нужны права root.\n\nОткрыть системное окно запроса пароля sudo и перезапустить приложение с TUN-режимом?"
-                : "Для TUN-режима нужны права администратора. Перезапустить Artisha Connect от имени администратора?\nБез TUN Discord screen share, голос и игры с UDP работать не будут.";
-            int ans = javax.swing.JOptionPane.showConfirmDialog(this, message,
-                "Artisha Connect · TUN-режим", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
-            if (ans == javax.swing.JOptionPane.YES_OPTION) {
-                if (relaunchElevated()) {
-                    if (linux) SingleInstance.close();
-                    if (host != null) host.exit(); else System.exit(0);
-                } else if (linux) {
-                    toast("Не удалось запросить права root: " + LinuxElevation.lastError(), true);
-                }
-            }
-            return;
-        }
+        // The Windows launcher is requireAdministrator and self-elevates before reaching the UI:
+        // never interrupt the user with an in-app restart prompt and never silently switch TUN to proxy.
         engine.connectAsync();
     }
 
@@ -1469,67 +1456,80 @@ public final class RootView extends JPanel {
 
     private void paintLocations(Graphics2D g) {
         int w = getWidth(), h = getHeight();
-        paintHeader(g, "Локации", "Подписки, профили и серверы", false);
+        paintHeader(g, "Локации", "Все подписки, профили и серверы", false);
         paintHeaderButton(g, "Добавить", w, () -> { if (host != null) host.openImport(); });
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.LOCATIONS, 0);
-        Models.Subscription cur = currentSubscription();
         int y = 112 - sc;
-        if (cur != null) {
-            Ui.fillRound(g, x, y, cw, 142, 26, Theme.SURFACE);
-            Ui.strokeRound(g, x, y, cw, 142, 26, Theme.OUTLINE_SOFT, 1f);
-            paintSectionLabel(g, "ПОДПИСКА", x + 2, y);
-            Ui.text(g, Ui.elide(g, cur.title, Theme.bold(17), cw - 250), x + 18, y + 38, Theme.bold(17), Theme.TEXT_PRIMARY);
-            Ui.text(g, cur.profiles.size() + " профилей · обновлено " + shortDate(cur.updatedAt) + " " + new SimpleDateFormat("HH:mm", Locale.US).format(new java.util.Date(cur.updatedAt)), x + 18, y + 66, Theme.regular(10.6f), Theme.TEXT_SECONDARY);
-            String urlLine = cur.url == null ? "Локальный импорт · " + maskedUrl(null) : maskedUrl(cur.url) + " · " + cur.url.length() + " символов";
-            Ui.text(g, urlLine, x + 18, y + 85, Theme.regular(10.2f), Theme.TEXT_TERTIARY);
-            String quota;
-            if (cur.totalBytes > 0) {
-                long remain = Math.max(0, cur.totalBytes - cur.usedBytes);
-                quota = "Осталось " + formatBytes(remain) + " из " + formatBytes(cur.totalBytes) + (cur.expiresAt > 0 ? " · до " + shortDate(cur.expiresAt) : "");
-            } else quota = cur.url == null ? "Локальный профиль не требует обновления" : "Квота не указана сервером подписки · интервал " + cur.updateIntervalHours + " ч";
-            Ui.text(g, quota, x + 18, y + 104, Theme.medium(10.6f), cur.totalBytes > 0 ? Theme.ACCENT_SECONDARY : Theme.TEXT_TERTIARY);
-
-            int delW = 86, delX = x + cw - 18 - delW, delY = y + 16;
-            boolean delHover = isHover(delX, delY, delW, 30);
-            Ui.fillRound(g, delX, delY, delW, 30, 12, delHover ? Theme.alpha(Theme.DANGER, 0.18f) : Theme.alpha(Theme.DANGER, 0.08f));
-            Ui.strokeRound(g, delX, delY, delW, 30, 12, Theme.alpha(Theme.DANGER, 0.28f), 1f);
-            Ui.icon(g, "trash", delX + 10, delY + 9, 13, Theme.DANGER, 1.6f);
-            Ui.text(g, "Удалить", delX + 29, delY + 8, Theme.semibold(9.8f), Theme.DANGER);
-            final Models.Subscription subForDelete = cur;
-            addScrolledHotspot(delX, delY, delW, 30, () -> confirmRemoveSubscription(subForDelete));
-            if (cur.url != null) {
-                int refW = 100, refX = delX - refW - 6;
-                boolean refHover = isHover(refX, delY, refW, 30);
-                Ui.fillRound(g, refX, delY, refW, 30, 12, refHover ? Theme.alpha(Theme.ACCENT, 0.24f) : Theme.alpha(Theme.ACCENT, 0.11f));
-                Ui.strokeRound(g, refX, delY, refW, 30, 12, Theme.alpha(Theme.ACCENT, 0.36f), 1f);
-                Ui.icon(g, "refresh", refX + 10, delY + 9, 13, Theme.ACCENT_SECONDARY, 1.6f);
-                Ui.text(g, "Обновить", refX + 28, delY + 8, Theme.semibold(9.8f), Theme.ACCENT_SECONDARY);
-                final Models.Subscription subForRefresh = cur;
-                addScrolledHotspot(refX, delY, refW, 30, () -> refreshSubscriptionAsync(subForRefresh));
-            }
-            y += 158;
-        } else {
+        int subCount = store.data.subscriptions.size();
+        int profileCount = store.data.allProfiles().size();
+        if (subCount == 0) {
             Ui.fillRound(g, x, y, cw, 144, 26, Theme.SURFACE);
             Ui.strokeRound(g, x, y, cw, 144, 26, Theme.OUTLINE_SOFT, 1f);
             paintSectionLabel(g, "ПОДПИСКИ", x + 2, y);
             Ui.text(g, "Пока нет ни одной подписки", x + 18, y + 42, Theme.bold(17), Theme.TEXT_PRIMARY);
             Ui.text(g, "Вставьте ссылку https://, share-ссылку, sing-box / Xray JSON или WireGuard .conf.", x + 18, y + 72, Theme.regular(11), Theme.TEXT_SECONDARY);
             Ui.text(g, "Данные хранятся локально в " + store.dataDir.toString(), x + 18, y + 98, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
-            y += 160;
+            maxPageScroll = 0;
+            scrolls.put(Page.LOCATIONS, 0);
+            return;
         }
-        Ui.text(g, "ВСЕ СЕРВЕРЫ · " + store.data.allProfiles().size(), x + 4, y + 2, Theme.semibold(9.5f), Theme.TEXT_TERTIARY);
+        // Locations is a complete, grouped catalog: every subscription gets its own card,
+        // followed by all of its profiles. Never bind this list to the currently selected group.
+        Ui.text(g, "ПОДПИСКИ · " + subCount + " · " + serversCountLabel(profileCount), x + 4, y + 2, Theme.semibold(9.5f), Theme.TEXT_TERTIARY);
         y += 26;
         int rowH = 54, gap = 4;
-        for (Models.Profile p : store.data.allProfiles()) {
-            paintServerRow(g, x, y, cw, rowH, false, p, !store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId));
-            final Models.Profile target = p;
-            addScrolledHotspot(x, y, cw, rowH, () -> selectProfile(target.id));
-            y += rowH + gap;
+        for (int si = 0; si < store.data.subscriptions.size(); si++) {
+            Models.Subscription sub = store.data.subscriptions.get(si);
+            String key = subscriptionKey(sub, si);
+            int headH = 112;
+            paintCardBase(g, x, y, cw, headH, 22);
+            Ui.text(g, Ui.elide(g, subscriptionGroupTitle(sub), Theme.bold(16), cw - 250), x + 18, y + 12, Theme.bold(16), Theme.TEXT_PRIMARY);
+            String meta = serversCountLabel(sub.profiles.size()) + " · обновлено " + shortDate(sub.updatedAt);
+            Ui.text(g, meta, x + 18, y + 42, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+            String urlLine = sub.url == null ? "Локальный импорт" : maskedUrl(sub.url);
+            Ui.text(g, urlLine + (sub.url == null ? "" : " · " + sub.url.length() + " символов"), x + 18, y + 62, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+            String quota;
+            if (sub.totalBytes > 0) {
+                long remain = Math.max(0, sub.totalBytes - sub.usedBytes);
+                quota = "Осталось " + formatBytes(remain) + " из " + formatBytes(sub.totalBytes) + (sub.expiresAt > 0 ? " · до " + shortDate(sub.expiresAt) : "");
+            } else quota = sub.url == null ? "Локальный профиль не требует обновления" : "Квота не указана сервером подписки · интервал " + sub.updateIntervalHours + " ч";
+            Ui.text(g, quota, x + 18, y + 82, Theme.medium(10.1f), sub.totalBytes > 0 ? Theme.ACCENT_SECONDARY : Theme.TEXT_TERTIARY);
+
+            int delW = 82, delX = x + cw - 18 - delW, btnY = y + 12;
+            boolean delHover = isHover(delX, btnY, delW, 30);
+            Ui.fillRound(g, delX, btnY, delW, 30, 12, delHover ? Theme.alpha(Theme.DANGER, 0.20f) : Theme.alpha(Theme.DANGER, 0.10f));
+            Ui.strokeRound(g, delX, btnY, delW, 30, 12, Theme.alpha(Theme.DANGER, 0.30f), 1f);
+            Ui.textCentered(g, "Удалить", delX + delW / 2f, btnY + 8, Theme.semibold(9.6f), Theme.DANGER);
+            final Models.Subscription subForDelete = sub;
+            addScrolledHotspot(delX, btnY, delW, 30, () -> confirmRemoveSubscription(subForDelete));
+            if (sub.url != null) {
+                int refW = 98, refX = delX - refW - 6;
+                boolean refHover = isHover(refX, btnY, refW, 30);
+                Ui.fillRound(g, refX, btnY, refW, 30, 12, refHover ? Theme.alpha(Theme.ACCENT, 0.24f) : Theme.alpha(Theme.ACCENT, 0.11f));
+                Ui.strokeRound(g, refX, btnY, refW, 30, 12, Theme.alpha(Theme.ACCENT, 0.36f), 1f);
+                Ui.icon(g, "refresh", refX + 10, btnY + 9, 13, Theme.ACCENT_SECONDARY, 1.6f);
+                Ui.text(g, "Обновить", refX + 28, btnY + 8, Theme.semibold(9.8f), Theme.ACCENT_SECONDARY);
+                final Models.Subscription subForRefresh = sub;
+                addScrolledHotspot(refX, btnY, refW, 30, () -> refreshSubscriptionAsync(subForRefresh));
+            }
+            homeGroupHeaderBounds.put(key, new Rectangle(x, y, cw, headH));
+            y += headH;
+            if (sub.profiles.isEmpty()) {
+                Ui.text(g, "В этой подписке не осталось профилей", x + 18, y + 2, Theme.regular(10.3f), Theme.TEXT_TERTIARY);
+                y += 30;
+            } else {
+                for (Models.Profile p : sub.profiles) {
+                    paintServerRow(g, x, y, cw, rowH, false, p, !store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId));
+                    final Models.Profile target = p;
+                    addScrolledHotspot(x, y, cw, rowH, () -> selectProfile(target.id));
+                    if (y + rowH > HEADER_BOTTOM) homeProfileRowBounds.put(p.id, new Rectangle(x, y, cw, rowH));
+                    y += rowH + gap;
+                }
+            }
+            y += 14;
         }
         int contentBottom = y + 12;
-        // contentBottom is already shifted by -sc; add it back so the maximum is an absolute
-        // content height and does not shrink while scrolling (which caused an up/down rebound).
         maxPageScroll = Math.max(0, (contentBottom + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.LOCATIONS, clamp(sc, 0, maxPageScroll));
     }
@@ -1541,6 +1541,7 @@ public final class RootView extends JPanel {
             try {
                 ImportService.Downloaded d = ImportService.download(sub.url);
                 List<Models.Profile> fresh = CoreService.parseText(d.text, sub.id);
+                if (sub.hiddenProfileIds != null) fresh.removeIf(p -> sub.hiddenProfileIds.contains(p.id));
                 Models.RemoteMeta meta = CoreService.parseRemoteMetadata(d.userinfo, d.updateInterval);
                 sub.profiles = fresh;
                 pruneLatencyToCurrentProfiles();
@@ -1572,6 +1573,92 @@ public final class RootView extends JPanel {
         scrolls.put(Page.LOCATIONS, 0);
         repaint();
     }
+    /** Finds the profile row whose bounds contain the point on HOME or LOCATIONS. */
+    private Models.Profile contextProfileAt(Point p) {
+        if (p == null) return null;
+        for (Map.Entry<String, Rectangle> entry : homeProfileRowBounds.entrySet()) {
+            Rectangle bounds = entry.getValue();
+            if (bounds != null && bounds.contains(p)) {
+                Models.Profile profile = store.data.findProfile(entry.getKey());
+                if (profile != null) return profile;
+            }
+        }
+        return null;
+    }
+
+    private Models.Subscription subscriptionForKey(String key) {
+        for (int i = 0; i < store.data.subscriptions.size(); i++) {
+            Models.Subscription sub = store.data.subscriptions.get(i);
+            if (subscriptionKey(sub, i).equals(key)) return sub;
+        }
+        return null;
+    }
+
+    /** Right-click on a HOME/LOCATIONS profile row or subscription header opens its menu. */
+    private boolean showContextMenu(MouseEvent e) {
+        if (e == null || !e.isPopupTrigger() || (page != Page.HOME && page != Page.LOCATIONS)) return false;
+        Point point = e.getPoint();
+        Models.Profile profile = contextProfileAt(point);
+        if (profile != null) {
+            javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+            javax.swing.JMenuItem delete = new javax.swing.JMenuItem("Удалить профиль «" + profile.name + "»…");
+            delete.addActionListener(ev -> confirmRemoveProfile(profile.id));
+            menu.add(delete);
+            menu.show(this, e.getX(), e.getY());
+            return true;
+        }
+        for (Map.Entry<String, Rectangle> entry : homeGroupHeaderBounds.entrySet()) {
+            Rectangle bounds = entry.getValue();
+            if (bounds == null || !bounds.contains(point)) continue;
+            Models.Subscription sub = subscriptionForKey(entry.getKey());
+            if (sub == null) continue;
+            javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+            javax.swing.JMenuItem delete = new javax.swing.JMenuItem("Удалить подписку «" + subscriptionGroupTitle(sub) + "»…");
+            delete.addActionListener(ev -> confirmRemoveSubscription(sub));
+            menu.add(delete);
+            menu.show(this, e.getX(), e.getY());
+            return true;
+        }
+        return false;
+    }
+
+    String contextProfileIdAtForTest(int x, int y) {
+        Models.Profile p = contextProfileAt(new Point(x, y));
+        return p == null ? null : p.id;
+    }
+
+    String contextSubscriptionIdAtForTest(int x, int y) {
+        Point point = new Point(x, y);
+        for (Map.Entry<String, Rectangle> entry : homeGroupHeaderBounds.entrySet()) {
+            if (entry.getValue() != null && entry.getValue().contains(point)) {
+                Models.Subscription sub = subscriptionForKey(entry.getKey());
+                if (sub != null) return sub.id;
+            }
+        }
+        return null;
+    }
+
+    private void confirmRemoveProfile(String profileId) {
+        Models.Profile profile = store.data.findProfile(profileId);
+        if (profile == null) return;
+        Models.Subscription owner = store.data.subscriptionOf(profileId);
+        String ownerTitle = owner == null ? "подписка" : subscriptionGroupTitle(owner);
+        int answer = javax.swing.JOptionPane.showConfirmDialog(this,
+                "Удалить профиль «" + profile.name + "» из «" + ownerTitle + "»?\n" +
+                        "Он не вернётся после обновления подписки. Остальные профили останутся.",
+                "Artisha Connect", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
+        if (answer != javax.swing.JOptionPane.YES_OPTION) return;
+        boolean active = engine.isActive();
+        if (!store.removeProfile(profileId)) return;
+        pruneLatencyToCurrentProfiles();
+        store.addLog(1, "Профиль удалён: " + profile.name + " · " + ownerTitle);
+        if (active) {
+            if (store.data.selectedProfile() == null) engine.disconnectAsync(); else engine.reconnectAsync();
+        }
+        repaint();
+        toast("Профиль удалён: " + profile.name, false);
+    }
+
     private void paintSectionLabel(Graphics2D g, String text, int x, int y) {
         Ui.text(g, text, x + 18, y + 13, Theme.semibold(9.4f), Theme.TEXT_TERTIARY);
     }
@@ -1670,46 +1757,30 @@ public final class RootView extends JPanel {
     private void selectConnectionMode(String mode) {
         if (mode == null) return;
         if (mode.equalsIgnoreCase(store.data.settings.connectionMode)) return;
-        if ("TUN".equals(mode) && !Engine.isElevated()) {
-            if (Platform.isLinux()) {
-                int ans = javax.swing.JOptionPane.showConfirmDialog(this,
-                    "TUN-режим направляет весь трафик компьютера через VPN-интерфейс и требует прав root.\n\nОткрыть системное окно запроса пароля sudo и перезапустить Artisha Connect с TUN-режимом?",
-                    "Artisha Connect · TUN-режим", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
-                if (ans == javax.swing.JOptionPane.YES_OPTION) {
-                    store.data.settings.connectionMode = "TUN";
-                    store.save();
-                    if (relaunchElevated()) {
-                        SingleInstance.close();
-                        if (host != null) host.exit(); else System.exit(0);
-                    } else {
-                        store.data.settings.connectionMode = "PROXY";
-                        store.save();
-                        repaint();
-                        toast("Не удалось запросить права root: " + LinuxElevation.lastError(), true);
-                    }
-                } else {
-                    toast("TUN-режим требует прав root — оставлен системный прокси", true);
-                }
-                return;
-            }
+        if ("TUN".equals(mode) && !Engine.isElevated() && Platform.isLinux()) {
             int ans = javax.swing.JOptionPane.showConfirmDialog(this,
-                "TUN-режим направляет весь трафик компьютера через VPN-адаптер Wintun и требует прав администратора.\n\nПерезапустить Artisha Connect от имени администратора?",
+                "TUN-режим направляет весь трафик компьютера через VPN-интерфейс и требует прав root.\n\nОткрыть системное окно запроса пароля sudo и перезапустить Artisha Connect с TUN-режимом?",
                 "Artisha Connect · TUN-режим", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE);
             if (ans == javax.swing.JOptionPane.YES_OPTION) {
                 store.data.settings.connectionMode = "TUN";
                 store.save();
                 if (relaunchElevated()) {
+                    SingleInstance.close();
                     if (host != null) host.exit(); else System.exit(0);
                 } else {
                     store.data.settings.connectionMode = "PROXY";
                     store.save();
                     repaint();
+                    toast("Не удалось запросить права root: " + LinuxElevation.lastError(), true);
                 }
             } else {
-                toast("TUN-режим требует прав администратора — оставлен системный прокси", true);
+                toast("TUN-режим требует прав root — оставлен системный прокси", true);
             }
             return;
         }
+        // On Windows the client is launched elevated through its requireAdministrator manifest.
+        // Save exactly what the user selected; if TUN cannot connect, leave the choice alone and
+        // let them switch to the system proxy manually. Do not offer a restart prompt here.
         store.data.settings.connectionMode = "TUN".equals(mode) ? "TUN" : "PROXY";
         afterRoutingChange();
         toast("Режим подключения: " + ("TUN".equals(mode) ? (Platform.isWindows() ? "TUN (VPN) через Wintun" : "TUN (VPN)") : "системный прокси"), false);

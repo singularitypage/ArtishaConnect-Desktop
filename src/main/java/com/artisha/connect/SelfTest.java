@@ -396,6 +396,47 @@ public final class SelfTest {
             check("ga-2".equals(groupStore.data.settings.selectedProfileId) && !groupStore.data.settings.autoSelectServer,
                 "Clicking a profile row still selects that server after group toggling");
 
+            // Context-menu targeting (right click) and persistent per-profile removal.
+            Rectangle ctxGa = groupView.homeProfileRowBoundsForTest("ga-1");
+            Rectangle ctxGroup = groupView.homeGroupHeaderBoundsForTest("group-a");
+            check(ctxGa != null && "ga-1".equals(groupView.contextProfileIdAtForTest(ctxGa.x + ctxGa.width / 2, ctxGa.y + ctxGa.height / 2))
+                    && ctxGroup != null && "group-a".equals(groupView.contextSubscriptionIdAtForTest(ctxGroup.x + ctxGroup.width / 2, ctxGroup.y + ctxGroup.height / 2)),
+                    "Right-click target lookup maps HOME profile rows and subscription headers to the right objects");
+            boolean removedGa2 = groupStore.removeProfile("ga-2");
+            Store afterRemoveReload = new Store(tmp.resolve("home-group-view"));
+            check(removedGa2 && groupStore.data.findProfile("ga-2") == null && groupStore.data.findProfile("ga-1") != null
+                    && "ga-1".equals(groupStore.data.settings.selectedProfileId)
+                    && afterRemoveReload.data.findProfile("ga-2") == null
+                    && afterRemoveReload.data.subscriptionOf("ga-1").hiddenProfileIds.contains("ga-2")
+                    && afterRemoveReload.data.subscriptionOf("ga-1").hiddenProfileIds.size() == 1,
+                    "removeProfile deletes one profile, selects the next available server and persists the hidden tombstone");
+            Models.Subscription reloadedSub = afterRemoveReload.data.subscriptionOf("ga-1");
+            check(reloadedSub.profiles.stream().noneMatch(p -> p.id.equals("ga-2")) && Models.Subscription.fromPersistJson(reloadedSub.toPersistJson()).hiddenProfileIds.contains("ga-2"),
+                    "Hidden profile IDs survive Subscription JSON serialization");
+
+            // LOCATIONS is a complete grouped catalogue: every subscription title gets its own card,
+            // independent of which profile is currently selected.
+            Models.AppData locData = new Models.AppData();
+            locData.settings.newYearTheme = false; locData.settings.selectedProfileId = "loc-p1";
+            Models.Subscription locAkenai = makeSubscription("loc-akenai", "akenaivpn", "https://akenaivpn.example/sub/token", false, makeProfile("loc-p1", "vless", "akenai.example"));
+            Models.Subscription locEmber = makeSubscription("loc-ember", "emberlorig.com", "https://emberlorig.com/sub/token", false, makeProfile("loc-p2", "vless", "ember.example"));
+            Models.Subscription locFoxy = makeSubscription("loc-foxy", "foxyvpn", "https://foxyvpn.example/sub/token", false, makeProfile("loc-p3", "vless", "foxy.example"));
+            locData.subscriptions.add(locAkenai); locData.subscriptions.add(locEmber); locData.subscriptions.add(locFoxy);
+            Store locStore = new Store(tmp.resolve("locations-all-subscriptions")); locStore.data = locData;
+            Engine locEngine = new Engine(locStore);
+            RootView locView = new RootView(locStore, locEngine, false); locView.setSize(1240, 860);
+            locView.setPage(RootView.Page.LOCATIONS); paintView(locView);
+            boolean allLocationGroups = true;
+            for (Models.Subscription locSub : locData.subscriptions) {
+                Rectangle lb = locView.homeGroupHeaderBoundsForTest(locSub.id);
+                allLocationGroups &= lb != null && locSub.id.equals(locView.contextSubscriptionIdAtForTest(lb.x + lb.width / 2, lb.y + lb.height / 2));
+            }
+            check(allLocationGroups && locView.homeProfileRowBoundsForTest("loc-p2") != null,
+                    "LOCATIONS renders all three subscription groups (akenaivpn, emberlorig.com, foxyvpn), not only the selected one");
+            String elevationScript = WindowsElevation.powerShellScript("C:\\Program Files\\Artisha Connect\\Artisha Connect.exe", new String[]{"--autostart"});
+            check(elevationScript.contains("-Verb RunAs") && elevationScript.contains("--autostart") && ConnectionProbe.TOTAL_BUDGET_MS <= 5000,
+                    "Windows elevation helper preserves arguments and the health-probe budget is hard-bounded to 5 seconds");
+
             // HOME update plaque: all offered phases with a manifest, exact hotspot, no hero overlap.
             Store plaqueStore = new Store(tmp.resolve("home-update-plaque"));
             Models.AppData plaqueData = Screenshots.demoData();

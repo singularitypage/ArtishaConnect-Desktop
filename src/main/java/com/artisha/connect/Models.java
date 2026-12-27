@@ -128,6 +128,8 @@ public final class Models {
         public long updatedAt;
         public boolean local;
         public List<Profile> profiles = new ArrayList<>();
+        /** Stable IDs explicitly removed by the user; a subscription refresh must not resurrect them. */
+        public List<String> hiddenProfileIds = new ArrayList<>();
         public long usedBytes;
         public long totalBytes;
         public long expiresAt;
@@ -138,6 +140,7 @@ public final class Models {
             m.put("id", id); m.put("title", title); m.put("url", url); m.put("updatedAt", updatedAt);
             m.put("isLocal", local); m.put("usedBytes", usedBytes); m.put("totalBytes", totalBytes);
             m.put("expiresAt", expiresAt); m.put("updateIntervalHours", updateIntervalHours);
+            m.put("hiddenProfileIds", new ArrayList<String>(hiddenProfileIds));
             List<Object> ps = new ArrayList<>();
             for (Profile p : profiles) ps.add(p.toPersistJson());
             m.put("profiles", ps);
@@ -152,6 +155,10 @@ public final class Models {
             s.usedBytes = Json.lng(m.get("usedBytes")); s.totalBytes = Json.lng(m.get("totalBytes"));
             s.expiresAt = Json.lng(m.get("expiresAt"));
             s.updateIntervalHours = m.containsKey("updateIntervalHours") ? Json.integer(m.get("updateIntervalHours")) : (s.local ? 0 : 24);
+            for (Object o : Json.array(m.get("hiddenProfileIds"))) {
+                String hiddenId = Json.str(o);
+                if (!hiddenId.isEmpty() && !s.hiddenProfileIds.contains(hiddenId)) s.hiddenProfileIds.add(hiddenId);
+            }
             for (Object o : Json.array(m.get("profiles"))) s.profiles.add(Profile.fromJson(Json.object(o)));
             return s;
         }

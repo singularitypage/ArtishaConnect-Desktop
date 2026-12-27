@@ -317,17 +317,28 @@ public final class Engine {
      */
     private void waitForInternet(boolean tun, Process p) {
         long started = System.currentTimeMillis();
+        long deadline = started + ConnectionProbe.TOTAL_BUDGET_MS;
         store.addLog(1, "Проверка интернета через " + (tun ? "TUN" : "локальный прокси") + "…");
-        while (System.currentTimeMillis() - started < 8000) {
+        String lastDetail = "";
+        int attempts = 0;
+        while (System.currentTimeMillis() < deadline) {
             if (p != null && !p.isAlive()) throw new IllegalStateException("sing-box завершился во время проверки соединения: " + lastLines());
-            if (ConnectionProbe.check(tun, mixedPort, 2500)) {
-                store.addLog(1, "Проверка интернета пройдена за " + (System.currentTimeMillis() - started) + " мс");
+            long now = System.currentTimeMillis();
+            int attemptBudget = (int) Math.max(250, Math.min(1800, deadline - now));
+            ConnectionProbe.Result result = ConnectionProbe.probe(tun, mixedPort, attemptBudget);
+            attempts++;
+            if (result.success) {
+                store.addLog(1, "Проверка интернета пройдена за " + (System.currentTimeMillis() - started) + " мс (попыток: " + attempts + ")");
                 return;
             }
-            try { Thread.sleep(250); }
+            lastDetail = result.detail();
+            long remain = deadline - System.currentTimeMillis();
+            if (remain <= 0) break;
+            try { Thread.sleep(Math.min(120, remain)); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Проверка соединения прервана"); }
         }
-        throw new IllegalStateException(ConnectionProbe.timeoutMessage(tun));
+        store.addLog(2, "Проверка интернета не прошла за " + (System.currentTimeMillis() - started) + " мс: " + lastDetail);
+        throw new IllegalStateException(ConnectionProbe.timeoutMessage(tun, lastDetail));
     }
 
     private void startStats() {

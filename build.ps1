@@ -62,6 +62,10 @@ if ($Package) {
     if (Test-Path $ico) { $args += @('--icon', $ico) }
     & $Jpackage @args
     if ($LASTEXITCODE -ne 0) { throw 'jpackage failed' }
+    # Every Windows launch must already have administrator rights: TUN/Wintun needs them, and an
+    # in-app UAC dialog for UDP/TUN is exactly the repeated prompt this release removes. jpackage
+    # cannot emit requestedExecutionLevel, so patch the built launcher's RT_MANIFEST resource.
+    & (Join-Path $ProjectRoot 'tools\require-admin-manifest.ps1') -Exe (Join-Path $Image 'Artisha Connect.exe')
     foreach ($doc in 'README.md','CHANGELOG.md','LICENSE','NOTICE.md') {
         $docPath = Join-Path $ProjectRoot $doc
         if (Test-Path $docPath) { Copy-Item -LiteralPath $docPath -Destination $Image -Force }
