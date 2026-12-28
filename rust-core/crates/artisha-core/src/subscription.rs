@@ -2,11 +2,12 @@
 //! The HTTP fetch (`fetch`) will move here in the Android-bridge stage.
 
 use std::collections::{HashMap, HashSet};
-use std::fmt;
+use std::fmt::{self, Write as _};
 
+use sha2::{Digest, Sha256};
 use serde_json::{Map, Value};
 
-use crate::formatters::{clean_profile_name, sha256_hex};
+use crate::formatters::clean_profile_name;
 use crate::models::Profile;
 
 const PROXY_TYPES: &[&str] = &[
@@ -68,12 +69,30 @@ pub fn profile_id(
     server: &str,
     port: u16,
 ) -> String {
-    let material = format!(
-        "{source_id}\0{name}\0{}\0{}\0{port}",
-        profile_type.to_ascii_lowercase(),
-        server.to_ascii_lowercase()
-    );
-    sha256_hex(&material).chars().take(14).collect()
+    // Hash the same NUL-delimited material directly. The previous implementation
+    // allocated three temporary strings (lowercase type/server and the joined input)
+    // for every profile in a subscription; this keeps the byte-for-byte ID parity
+    // while removing those allocations from the import hot path.
+    let mut hasher = Sha256::new();
+    hasher.update(source_id.as_bytes());
+    hasher.update([0u8]);
+    hasher.update(name.as_bytes());
+    hasher.update([0u8]);
+    for byte in profile_type.bytes() {
+        hasher.update([byte.to_ascii_lowercase()]);
+    }
+    hasher.update([0u8]);
+    for byte in server.bytes() {
+        hasher.update([byte.to_ascii_lowercase()]);
+    }
+    hasher.update([0u8]);
+    hasher.update(port.to_string().as_bytes());
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(14);
+    for byte in &digest[..7] {
+        let _ = write!(&mut out, "{byte:02x}");
+    }
+    out
 }
 
 pub struct SubscriptionParser;
@@ -141,13 +160,15 @@ impl SubscriptionParser {
         }
         match value {
             Value::Object(object) => {
-                let array = object
+                // Borrow the outbound array instead of cloning the whole JSON tree.
+                let profiles = match object
                     .get("outbounds")
                     .and_then(Value::as_array)
                     .or_else(|| object.get("proxies").and_then(Value::as_array))
-                    .cloned()
-                    .unwrap_or_else(|| vec![Value::Object(object)]);
-                let profiles = parse_outbounds_array(&array, source_id);
+                {
+                    Some(array) => parse_outbounds_array(array, source_id),
+                    None => parse_outbound(&object, source_id).into_iter().collect(),
+                };
                 if profiles.is_empty() {
                     Err(SubscriptionError::new(
                         "В конфигурации нет поддерживаемых прокси-профилей",
@@ -174,8 +195,12 @@ impl SubscriptionParser {
         let mut result = Vec::new();
         let mut seen = HashSet::new();
         for token in text.split_whitespace() {
-            let lower = token.to_ascii_lowercase();
-            if !SCHEMES.iter().any(|scheme| lower.starts_with(scheme)) {
+            // Case-insensitive prefix check without allocating a lowercase copy per token.
+            if !SCHEMES.iter().any(|scheme| {
+                token
+                    .get(..scheme.len())
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(scheme))
+            }) {
                 continue;
             }
             if let Ok(profile) = parse_link(token, source_id) {
@@ -195,35 +220,39 @@ fn parse_outbounds_array(array: &[Value], source_id: &str) -> Vec<Profile> {
         let Some(object) = item.as_object() else {
             continue;
         };
-        let profile_type = get_string(object, "type").to_ascii_lowercase();
-        if !PROXY_TYPES.contains(&profile_type.as_str()) {
-            continue;
+        if let Some(profile) = parse_outbound(object, source_id) {
+            if seen.insert(profile.id.clone()) {
+                result.push(profile);
+            }
         }
-        let server = get_string(object, "server").trim().to_string();
-        let Some(port) = get_int(object, "server_port").filter(|p| (1..=65535).contains(p)) else {
-            continue;
-        };
-        if server.is_empty() {
-            continue;
-        }
-        let name = clean_profile_name(Some(&get_string(object, "tag")));
-        let id = profile_id(source_id, &name, &profile_type, &server, port as u16);
-        if !seen.insert(id.clone()) {
-            continue;
-        }
-        let mut object = object.clone();
-        object.insert("tag".to_string(), Value::String(id.clone()));
-        result.push(Profile {
-            id,
-            name,
-            profile_type,
-            server,
-            port: port as u16,
-            outbound: Value::Object(object),
-            subscription_id: source_id.to_string(),
-        });
     }
     result
+}
+
+/// Converts one sing-box/Xray outbound object into a profile, or returns None for non-proxy entries.
+fn parse_outbound(object: &Map<String, Value>, source_id: &str) -> Option<Profile> {
+    let profile_type = get_string(object, "type").to_ascii_lowercase();
+    if !PROXY_TYPES.contains(&profile_type.as_str()) {
+        return None;
+    }
+    let server = get_string(object, "server").trim().to_string();
+    let port = get_int(object, "server_port").filter(|p| (1..=65535).contains(p))?;
+    if server.is_empty() {
+        return None;
+    }
+    let name = clean_profile_name(Some(&get_string(object, "tag")));
+    let id = profile_id(source_id, &name, &profile_type, &server, port as u16);
+    let mut object = object.clone();
+    object.insert("tag".to_string(), Value::String(id.clone()));
+    Some(Profile {
+        id,
+        name,
+        profile_type,
+        server,
+        port: port as u16,
+        outbound: Value::Object(object),
+        subscription_id: source_id.to_string(),
+    })
 }
 
 fn parse_link(raw_link: &str, source_id: &str) -> Result<Profile, SubscriptionError> {

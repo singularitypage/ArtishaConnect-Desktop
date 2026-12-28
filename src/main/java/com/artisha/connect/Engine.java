@@ -192,9 +192,9 @@ public final class Engine {
                 if (!CoreService.init()) throw new IllegalStateException("Rust-ядро недоступно: " + CoreService.loadError());
                 if (portOpen(mixedPort) || portOpen(clashPort)) {
                     // A just-stopped sing-box can keep its listeners for a short moment after exit.
-                    long waitUntil = System.currentTimeMillis() + 900;
+                    long waitUntil = System.currentTimeMillis() + 600;
                     while (System.currentTimeMillis() < waitUntil && (portOpen(mixedPort) || portOpen(clashPort))) {
-                        try { Thread.sleep(70); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); break; }
+                        try { Thread.sleep(45); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); break; }
                     }
                 }
                 if (portOpen(mixedPort) || portOpen(clashPort)) {
@@ -324,7 +324,7 @@ public final class Engine {
         while (System.currentTimeMillis() < deadline) {
             if (p != null && !p.isAlive()) throw new IllegalStateException("sing-box завершился во время проверки соединения: " + lastLines());
             long now = System.currentTimeMillis();
-            int attemptBudget = (int) Math.max(250, Math.min(1800, deadline - now));
+            int attemptBudget = (int) Math.max(250, Math.min(1200, deadline - now));
             ConnectionProbe.Result result = ConnectionProbe.probe(tun, mixedPort, attemptBudget);
             attempts++;
             if (result.success) {
@@ -334,7 +334,7 @@ public final class Engine {
             lastDetail = result.detail();
             long remain = deadline - System.currentTimeMillis();
             if (remain <= 0) break;
-            try { Thread.sleep(Math.min(120, remain)); }
+            try { Thread.sleep(Math.min(80, remain)); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Проверка соединения прервана"); }
         }
         store.addLog(2, "Проверка интернета не прошла за " + (System.currentTimeMillis() - started) + " мс: " + lastDetail);

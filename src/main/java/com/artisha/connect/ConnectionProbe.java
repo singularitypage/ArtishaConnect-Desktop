@@ -20,7 +20,7 @@ final class ConnectionProbe {
     private ConnectionProbe() {}
 
     static final String URL = "http://cp.cloudflare.com/generate_204";
-    static final int TOTAL_BUDGET_MS = 5000;
+    static final int TOTAL_BUDGET_MS = 3000;
 
     static final class Result {
         final boolean success;

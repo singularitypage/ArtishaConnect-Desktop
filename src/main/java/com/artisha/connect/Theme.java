@@ -54,17 +54,39 @@ public final class Theme {
     public static Color ON_ACCENT = new Color(3, 16, 28);
 
     private static volatile boolean light = false;
+    private static volatile boolean glass = false;
 
     private static final Map<String, Font> BASE_FONTS = new HashMap<>();
     private static final Map<String, Font> SIZED_FONTS = new HashMap<>();
 
     /** Switches the active palette. Existing roots call reapplyTheme() after changing settings. */
     public static void apply(String themeMode) {
+        glass = false;
         light = "LIGHT".equalsIgnoreCase(themeMode);
         if (light) setDefaultLight(); else setDefaultDark();
     }
 
     public static boolean isLight() { return light; }
+    public static boolean isGlass() { return glass; }
+
+    /**
+     * Experimental frosted-glass tint. Called only after a complete base palette has been applied,
+     * so every call starts from opaque colours and never compounds alpha values.
+     */
+    public static void setGlass(boolean enabled) {
+        glass = enabled;
+        if (!enabled) return;
+        // alpha(Color, float) takes a 0..1 fraction, so byte opacities are divided by 255 here.
+        BG = alpha(BG, 118 / 255f); BG_DEEP = alpha(BG_DEEP, 142 / 255f);
+        BACKDROP_TOP = alpha(BACKDROP_TOP, 120 / 255f); BACKDROP_BOTTOM = alpha(BACKDROP_BOTTOM, 148 / 255f);
+        SIDEBAR = alpha(SIDEBAR, 152 / 255f); SIDEBAR_TOP = alpha(SIDEBAR_TOP, 154 / 255f); SIDEBAR_BOTTOM = alpha(SIDEBAR_BOTTOM, 144 / 255f);
+        // Cards stay readable: higher opacity than the desktop tint, text tokens remain fully opaque.
+        SURFACE = alpha(SURFACE, 206 / 255f); SURFACE_ELEVATED = alpha(SURFACE_ELEVATED, 216 / 255f); SURFACE_HIGH = alpha(SURFACE_HIGH, 226 / 255f);
+        ACCENT_SOFT = alpha(ACCENT_SOFT, 178 / 255f);
+        HERO_TOP = alpha(HERO_TOP, 212 / 255f); HERO_BOTTOM = alpha(HERO_BOTTOM, 196 / 255f);
+        HERO_TRACK = alpha(HERO_TRACK, 200 / 255f); HERO_INNER = alpha(HERO_INNER, 188 / 255f);
+        TOAST_BG = alpha(TOAST_BG, 238 / 255f); CHIP_BG = alpha(CHIP_BG, 230 / 255f); STATUS_BAR_BG = alpha(STATUS_BAR_BG, 235 / 255f);
+    }
 
     private static void setDefaultDark() {
         // Flat layers: darkest sidebar, lighter content surface, no grid, almost no outlines.
@@ -170,6 +192,7 @@ public final class Theme {
 
     /** Applies a user-chosen accent + background to the whole PC app (all surfaces, borders and text). */
     public static void applyCustomPalette(String accentHex, String backgroundHex) {
+        glass = false;
         Color ac = parseHexColor(accentHex, ACCENT);
         Color bg = parseHexColor(backgroundHex, BG);
         float lum = (0.2126f * bg.getRed() + 0.7152f * bg.getGreen() + 0.0722f * bg.getBlue()) / 255f;

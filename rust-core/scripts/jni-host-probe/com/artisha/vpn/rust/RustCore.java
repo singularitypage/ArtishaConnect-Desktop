@@ -23,7 +23,8 @@ public final class RustCore {
         System.load(args[0]);
         String version = nativeVersion();
         System.out.println("VERSION=" + version);
-        if (!version.contains("artisha-core-rs")) throw new RuntimeException("unexpected version");
+        // The crate moved to the 1.0.0 shared-core version line; keep this smoke probe in sync.
+        if (!version.equals("ArtishaCore 1.0.0")) throw new RuntimeException("unexpected version");
 
         String sub = "{\"outbounds\":[{\"type\":\"vless\",\"tag\":\"JNI Probe\",\"server\":\"vpn.example.org\",\"server_port\":443,\"uuid\":\"11111111-1111-4111-8111-111111111111\",\"tls\":{\"enabled\":true,\"server_name\":\"example.com\"}}]}";
         String parsed = nativeParseText(sub, "sub-jni-probe");

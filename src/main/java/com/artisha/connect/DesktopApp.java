@@ -27,8 +27,11 @@ public final class DesktopApp {
             boolean actual = AutoStart.isEnabled();
             if (store.data.settings.autoStart != actual) { store.data.settings.autoStart = actual; store.save(); }
         }
+        // Native menu/popup chrome should follow the OS theme (Windows/Linux), not Swing's Metal default.
+        try { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignored) {}
         Theme.apply(store.data.settings.themeMode);
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
+        Theme.setGlass(store.data.settings.experimentalGlass);
         Theme.installDarkUiDefaults();
         Engine engine = new Engine(store);
         final JFrame frame = new JFrame("Artisha Connect — " + Platform.name() + " · Beta");
@@ -46,6 +49,7 @@ public final class DesktopApp {
         Updater updater = new Updater(store);
         root.setUpdater(updater);
         frame.setContentPane(root);
+        root.applyWindowAppearance();
         final AtomicBoolean exiting = new AtomicBoolean(false);
         final TrayIcon[] trayHolder = new TrayIcon[1];
 

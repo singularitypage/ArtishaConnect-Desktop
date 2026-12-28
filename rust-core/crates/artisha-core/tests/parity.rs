@@ -184,6 +184,17 @@ fn profile_ids_match_kotlin_reference_vectors() {
 }
 
 #[test]
+fn link_scheme_detection_stays_case_insensitive() {
+    let link = "VLESS://11111111-1111-4111-8111-111111111111@vpn.example.org:443?security=tls&type=tcp#Upper";
+    let profiles = SubscriptionParser::parse_links(link, SOURCE_ID);
+    assert_eq!(profiles.len(), 1);
+    assert_eq!(profiles[0].profile_type, "vless");
+    assert_eq!(profiles[0].server, "vpn.example.org");
+    assert_eq!(profiles[0].port, 443);
+    assert_eq!(profiles[0].name, "Upper");
+}
+
+#[test]
 fn ignores_unsupported_outbounds_and_rejects_empty_result() {
     let direct_only = json!({"outbounds": [{"type": "direct", "tag": "direct"}]}).to_string();
     assert!(SubscriptionParser::parse_text(&direct_only, SOURCE_ID).is_err());

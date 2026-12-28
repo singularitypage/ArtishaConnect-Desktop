@@ -203,6 +203,16 @@ public final class SelfTest {
                     && Theme.GRID_LINE.getAlpha() == 0 && Theme.GLOW_ONE.getAlpha() == 0 && Theme.GLOW_TWO.getAlpha() == 0,
                 "Custom palette only recolours: flat Discord backdrop/sidebar/hero and no grid, glows or hero border");
             Theme.apply("DARK");
+            Models.Settings appearance = new Models.Settings(); appearance.experimentalGlass = true; appearance.backgroundImagePath = "C:\\Users\\Test\\wallpaper.webp.png";
+            Models.Settings appearanceReloaded = Models.Settings.fromPersistJson(appearance.toPersistJson());
+            check(appearanceReloaded.experimentalGlass && "C:\\Users\\Test\\wallpaper.webp.png".equals(appearanceReloaded.backgroundImagePath),
+                    "Experimental glass and custom background path survive persistence");
+            Theme.setGlass(true);
+            check(Theme.isGlass() && Theme.SURFACE.getAlpha() < 255 && Theme.TEXT_PRIMARY.getAlpha() == 255 && Theme.OUTLINE.getAlpha() < 100,
+                    "Glass mode keeps cards translucent while text stays opaque");
+            Theme.apply("DARK");
+            check(!Theme.isGlass() && Theme.SURFACE.getAlpha() == 255,
+                    "Theme reset disables glass and restores opaque surfaces");
 
             // Desktop telemetry: non-secret config metadata for the admin panel.
             Models.Profile ownProfile = makeProfile("own-1", "vless", "node.artishavpn.hopto.org");
@@ -442,8 +452,8 @@ public final class SelfTest {
             check(allLocationGroups && locView.homeProfileRowBoundsForTest("loc-p2") != null,
                     "LOCATIONS renders all three subscription groups (akenaivpn, emberlorig.com, foxyvpn), not only the selected one");
             String elevationScript = WindowsElevation.powerShellScript("C:\\Program Files\\Artisha Connect\\Artisha Connect.exe", new String[]{"--autostart"});
-            check(elevationScript.contains("-Verb RunAs") && elevationScript.contains("--autostart") && ConnectionProbe.TOTAL_BUDGET_MS <= 5000,
-                    "Windows elevation helper preserves arguments and the health-probe budget is hard-bounded to 5 seconds");
+            check(elevationScript.contains("-Verb RunAs") && elevationScript.contains("--autostart") && ConnectionProbe.TOTAL_BUDGET_MS == 3000,
+                    "Windows elevation helper preserves arguments and the health-probe budget is hard-bounded to 3 seconds");
 
             // HOME update plaque: all offered phases with a manifest, exact hotspot, no hero overlap.
             Store plaqueStore = new Store(tmp.resolve("home-update-plaque"));

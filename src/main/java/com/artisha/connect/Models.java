@@ -183,6 +183,8 @@ public final class Models {
         public boolean pauseZapret = false;
         public boolean forceKillOtherVpn = false; // experimental opt-in: close conflicting VPN/TUN clients on connect
         public boolean paletteEnabled = false;
+        public boolean experimentalGlass = false;
+        public String backgroundImagePath = "";
         public String accentColor = "#2D9BFF";
         public String backgroundColor = "#0B1D2F";
 
@@ -199,6 +201,8 @@ public final class Models {
             m.put("pauseZapret", pauseZapret);
             m.put("forceKillOtherVpn", forceKillOtherVpn);
             m.put("paletteEnabled", paletteEnabled);
+            m.put("experimentalGlass", experimentalGlass);
+            m.put("backgroundImagePath", backgroundImagePath == null ? "" : backgroundImagePath);
             m.put("accentColor", accentColor);
             m.put("backgroundColor", backgroundColor);
             m.put("connectionMode", connectionMode);
@@ -232,6 +236,8 @@ public final class Models {
             s.pauseZapret = Json.bool(m.get("pauseZapret"));
             s.forceKillOtherVpn = Json.bool(m.get("forceKillOtherVpn"));
             s.paletteEnabled = Json.bool(m.get("paletteEnabled"));
+            s.experimentalGlass = Json.bool(m.get("experimentalGlass"));
+            s.backgroundImagePath = m.get("backgroundImagePath") instanceof String ? Json.str(m.get("backgroundImagePath")) : "";
             String ac = Json.str(m.get("accentColor")); if (ac.matches("^#[0-9a-fA-F]{6}$")) s.accentColor = ac;
             String bc = Json.str(m.get("backgroundColor")); if (bc.matches("^#[0-9a-fA-F]{6}$")) s.backgroundColor = bc;
             return s;

@@ -16,6 +16,8 @@ import java.awt.Font;
 import java.awt.GradientPaint;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GraphicsDevice;
+import java.awt.GraphicsEnvironment;
 import java.awt.MouseInfo;
 import java.awt.Point;
 import java.awt.RadialGradientPaint;
@@ -31,6 +33,8 @@ import java.awt.event.MouseWheelEvent;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
+import java.awt.image.ConvolveOp;
+import java.awt.image.Kernel;
 import java.io.File;
 import java.net.Socket;
 import java.net.URI;
@@ -75,6 +79,8 @@ public final class RootView extends JPanel {
     private Page page = Page.HOME;
     private Page previousPage = Page.HOME;
     private final Map<Page, Integer> scrolls = new EnumMap<>(Page.class);
+    /** Y coordinate below fixed page header content; scrolled rows are painted/clipped only under it. */
+    private int scrolledContentTop = HEADER_BOTTOM;
     private int homeServerScroll = 0;
     private int maxPageScroll = 0;
     private int homeServerMax = 0;
@@ -124,6 +130,11 @@ public final class RootView extends JPanel {
     private BufferedImage icon;
     private BufferedImage backdropCache;
     private int backdropCacheW = -1, backdropCacheH = -1;
+    private BufferedImage customBackdropCache;
+    private String customBackdropPath = "";
+    private long customBackdropMtime = 0L;
+    private int customBackdropW = -1, customBackdropH = -1;
+    private boolean glassPerPixel = false;
     private final ScheduledExecutorService memoryExecutor;
     private Timer timer;
     private volatile Engine.Phase lastEnginePhase = Engine.Phase.DISCONNECTED;
@@ -133,6 +144,8 @@ public final class RootView extends JPanel {
     private Updater.Phase lastUpdatePhase = Updater.Phase.IDLE;
     private boolean updateCardOnScreen = false;
     private final List<String> activeProcesses = new ArrayList<>();
+    /** Clicked process row; keeps a subtle selection highlight while its rule buttons are edited. */
+    private String selectedProcessName = "";
     private volatile boolean processesScanning = false;
     private volatile long processesRefreshedAt = 0L;
     private final List<flake> flakes = new ArrayList<>();
@@ -317,10 +330,42 @@ public final class RootView extends JPanel {
     void reapplyTheme() {
         Theme.apply(store.data.settings.themeMode);
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
+        Theme.setGlass(store.data.settings.experimentalGlass);
         Theme.installDarkUiDefaults();
-        setBackground(Theme.BG);
         backdropCache = null; backdropCacheW = -1; backdropCacheH = -1;
+        customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
+        applyWindowAppearance();
         updateCursor();
+        repaint();
+    }
+
+    private boolean isGlass() { return store != null && store.data != null && store.data.settings.experimentalGlass; }
+
+    /** Applies per-pixel transparency when the OS supports it; falls back to a mild uniform opacity. */
+    void applyWindowAppearance() {
+        boolean glass = isGlass();
+        JFrame frame = windowFrame();
+        boolean supported = false;
+        try {
+            supported = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
+                    .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT);
+        } catch (Throwable ignored) {}
+        glassPerPixel = glass && supported;
+        setOpaque(!glassPerPixel);
+        if (frame != null) {
+            try {
+                if (glassPerPixel) {
+                    frame.setBackground(new Color(0, 0, 0, 0));
+                    try { frame.setOpacity(1.0f); } catch (Throwable ignored) {}
+                } else {
+                    Color base = Theme.BG;
+                    frame.setBackground(new Color(base.getRed(), base.getGreen(), base.getBlue()));
+                    try { frame.setOpacity(glass ? 0.94f : 1.0f); } catch (Throwable ignored) {}
+                }
+            } catch (Throwable ignored) {}
+        }
+        backdropCache = null; backdropCacheW = -1; backdropCacheH = -1;
+        customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
         repaint();
     }
     public void setUpdater(Updater updater) {
@@ -367,8 +412,15 @@ public final class RootView extends JPanel {
     private void addHotspot(int x, int y, int w, int h, Runnable action) { hotspots.add(new Hotspot(new Rectangle(x, y, w, h), action)); }
     private void addScrolledHotspot(int x, int y, int w, int h, Runnable action) {
         Rectangle r = new Rectangle(x, y, w, h);
-        if (r.x < SIDEBAR_W || r.y + r.height < HEADER_BOTTOM || r.y > getHeight() - 8) return;
+        int top = Math.max(HEADER_BOTTOM, scrolledContentTop);
+        if (r.y < top) { r.height -= top - r.y; r.y = top; }
+        if (r.x < SIDEBAR_W || r.height <= 0 || r.y > getHeight() - 8) return;
         hotspots.add(new Hotspot(r, action));
+    }
+    /** Restricts scrolling page content below its fixed title/meta block. */
+    private void clipScrolledContent(Graphics2D g, int top) {
+        scrolledContentTop = Math.max(HEADER_BOTTOM, top);
+        g.clipRect(SIDEBAR_W, top, Math.max(0, getWidth() - SIDEBAR_W), Math.max(0, getHeight() - top));
     }
     private Hotspot findHotspot(Point p) {
         for (int i = hotspots.size() - 1; i >= 0; i--) if (hotspots.get(i).bounds.contains(p)) return hotspots.get(i);
@@ -485,6 +537,7 @@ public final class RootView extends JPanel {
         super.paintComponent(graphics);
         if (getWidth() <= 0 || getHeight() <= 0) return;
         hotspots.clear();
+        scrolledContentTop = HEADER_BOTTOM;
         maxPageScroll = 0; homeServerMax = 0;
         lastGarlandBulbCount = 0;
         headerStatusBounds.setBounds(0, 0, 0, 0); betaBadgeBounds.setBounds(0, 0, 0, 0);
@@ -520,8 +573,63 @@ public final class RootView extends JPanel {
         g.dispose();
     }
 
+    private BufferedImage customBackdrop(int w, int h) {
+        if (store == null || store.data == null) return null;
+        String path = store.data.settings.backgroundImagePath;
+        if (path == null || path.isBlank()) return null;
+        File file = new File(path);
+        if (!file.isFile()) return null;
+        long mtime = file.lastModified();
+        if (customBackdropCache != null && path.equals(customBackdropPath) && mtime == customBackdropMtime
+                && customBackdropW == w && customBackdropH == h) return customBackdropCache;
+        try {
+            BufferedImage src = ImageIO.read(file);
+            if (src == null) return null;
+            double scale = Math.max(w / (double) src.getWidth(), h / (double) src.getHeight());
+            int dw = Math.max(w, (int) Math.ceil(src.getWidth() * scale));
+            int dh = Math.max(h, (int) Math.ceil(src.getHeight() * scale));
+            BufferedImage scaled = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D sg = scaled.createGraphics();
+            sg.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            sg.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            sg.drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh, null);
+            sg.dispose();
+            if (isGlass() && Theme.isGlass()) {
+                // Frosted glass over the user's wallpaper: blur the backdrop once per resize, not per frame.
+                float[] kernel = new float[81];
+                java.util.Arrays.fill(kernel, 1f / 81f);
+                BufferedImage blurred = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D bg = blurred.createGraphics();
+                bg.drawImage(new ConvolveOp(new Kernel(9, 9, kernel), ConvolveOp.EDGE_NO_OP, null).filter(scaled, null), 0, 0, null);
+                bg.dispose();
+                scaled = blurred;
+            }
+            customBackdropCache = scaled; customBackdropPath = path; customBackdropMtime = mtime;
+            customBackdropW = w; customBackdropH = h;
+            return scaled;
+        } catch (Throwable ignored) { return null; }
+    }
+
     private void paintBackdrop(Graphics2D g) {
         int w = getWidth(), h = getHeight();
+        BufferedImage photo = customBackdrop(w, h);
+        if (photo != null) {
+            g.drawImage(photo, 0, 0, null);
+            boolean glass = isGlass() && Theme.isGlass();
+            float topA = glass ? (Theme.isLight() ? 0.34f : 0.44f) : (Theme.isLight() ? 0.58f : 0.72f);
+            float botA = Math.min(0.88f, topA + 0.08f);
+            Color top = new Color(Theme.BG.getRed(), Theme.BG.getGreen(), Theme.BG.getBlue(), Math.round(255 * topA));
+            Color bot = new Color(Theme.BG_DEEP.getRed(), Theme.BG_DEEP.getGreen(), Theme.BG_DEEP.getBlue(), Math.round(255 * botA));
+            g.setPaint(new GradientPaint(0, 0, top, w, h, bot));
+            g.fillRect(0, 0, w, h);
+            return;
+        }
+        if (isGlass() && Theme.isGlass()) {
+            // No image: paint a translucent tint as the root panel is no longer opaque.
+            g.setPaint(new GradientPaint(0, 0, Theme.BACKDROP_TOP, w, h, Theme.BACKDROP_BOTTOM));
+            g.fillRect(0, 0, w, h);
+            return;
+        }
         if (backdropCache == null || backdropCacheW != w || backdropCacheH != h) {
             BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
             Graphics2D bg = img.createGraphics();
@@ -599,20 +707,22 @@ public final class RootView extends JPanel {
         Ui.text(g, ph == Engine.Phase.CONNECTED ? (engine.activeMode().equals("TUN") ? tunBadge : "SYSTEM PROXY · 127.0.0.1:2080") : "РЕЖИМ: " + ("TUN".equals(store.data.settings.connectionMode) ? tunBadge : "СИСТЕМНЫЙ ПРОКСИ"), 30, 520, Theme.semibold(8.2f), Theme.TEXT_TERTIARY);
         addHotspot(16, 460, 204, 88, () -> setPage(ph == Engine.Phase.ERROR ? Page.LOGS : Page.HOME));
 
-        Ui.text(g, "ДВИЖОК", 26, 573, Theme.semibold(9), Theme.TEXT_TERTIARY);
-        Ui.fillRound(g, 16, 594, 204, 108, 18, Theme.SURFACE);
-        Ui.strokeRound(g, 16, 594, 204, 108, 18, Theme.OUTLINE_SOFT, 1f);
-        g.setColor(CoreService.init() ? Theme.CONNECTED : Theme.DANGER); g.fill(new Ellipse2D.Float(30, 612, 6, 6));
-        Ui.text(g, "ArtishaCore 1.0.0", 43, 604, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
-        Ui.text(g, "ArtishaCore 1.0.0 · JNI", 30, 628, Theme.regular(10), Theme.TEXT_TERTIARY);
-        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(30, 651, 204, 651);
-        Ui.text(g, "sing-box 1.14.10" + (Platform.isWindows() ? " · Wintun" : ""), 30, 663, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
-        Ui.text(g, Platform.name() + " x64 · Java 17", 30, 679, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        if (h >= 820) {
+            Ui.text(g, "ДВИЖОК", 26, 573, Theme.semibold(9), Theme.TEXT_TERTIARY);
+            Ui.fillRound(g, 16, 594, 204, 108, 18, Theme.SURFACE);
+            Ui.strokeRound(g, 16, 594, 204, 108, 18, Theme.OUTLINE_SOFT, 1f);
+            g.setColor(CoreService.init() ? Theme.CONNECTED : Theme.DANGER); g.fill(new Ellipse2D.Float(30, 612, 6, 6));
+            Ui.text(g, "ArtishaCore 1.0.0", 43, 604, Theme.semibold(11.5f), Theme.TEXT_PRIMARY);
+            Ui.text(g, "ArtishaCore 1.0.0 · JNI", 30, 628, Theme.regular(10), Theme.TEXT_TERTIARY);
+            g.setColor(Theme.OUTLINE_SOFT); g.drawLine(30, 651, 204, 651);
+            Ui.text(g, "sing-box 1.14.10" + (Platform.isWindows() ? " · Wintun" : ""), 30, 663, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+            Ui.text(g, Platform.name() + " x64 · Java 17", 30, 679, Theme.regular(9.5f), Theme.TEXT_TERTIARY);
+        }
 
         int bottom = h - 76;
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(22, bottom - 16, SIDEBAR_W - 22, bottom - 16);
         // All bottom footer lines share the same left edge.
-        Ui.text(g, "Artisha Connect " + AppInfo.VERSION_NAME + " · ПК", 26, bottom - 4, Theme.medium(10.2f), Theme.TEXT_SECONDARY);
+        Ui.text(g, Ui.elide(g, "Artisha Connect " + AppInfo.VERSION_NAME + " · ПК", Theme.medium(10.2f), SIDEBAR_W - 44), 26, bottom - 4, Theme.medium(10.2f), Theme.TEXT_SECONDARY);
         Ui.text(g, "GPL-3.0 · © 2026 Artisha Studio", 26, bottom + 14, Theme.regular(9.3f), Theme.TEXT_TERTIARY);
     }
 
@@ -1476,10 +1586,11 @@ public final class RootView extends JPanel {
         paintHeaderButton(g, "Добавить", w, () -> { if (host != null) host.openImport(); });
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.LOCATIONS, 0);
-        int y = 112 - sc;
         int subCount = store.data.subscriptions.size();
         int profileCount = store.data.allProfiles().size();
         if (subCount == 0) {
+            clipScrolledContent(g, 112);
+            int y = 112 - sc;
             Ui.fillRound(g, x, y, cw, 144, 26, Theme.SURFACE);
             Ui.strokeRound(g, x, y, cw, 144, 26, Theme.OUTLINE_SOFT, 1f);
             paintSectionLabel(g, "ПОДПИСКИ", x + 2, y);
@@ -1490,56 +1601,62 @@ public final class RootView extends JPanel {
             scrolls.put(Page.LOCATIONS, 0);
             return;
         }
-        // Locations is a complete, grouped catalog: every subscription gets its own card,
-        // followed by all of its profiles. Never bind this list to the currently selected group.
-        Ui.text(g, "ПОДПИСКИ · " + subCount + " · " + serversCountLabel(profileCount), x + 4, y + 2, Theme.semibold(9.5f), Theme.TEXT_TERTIARY);
-        y += 26;
+        // The catalogue counter is part of the fixed header; only subscription cards scroll.
+        Ui.text(g, "ПОДПИСКИ · " + subCount + " · " + serversCountLabel(profileCount), x + 4, 114, Theme.semibold(9.5f), Theme.TEXT_TERTIARY);
+        final int contentTop = 132;
+        clipScrolledContent(g, contentTop);
+        int y = 138 - sc;
         int rowH = 54, gap = 4;
+        int visibleBottom = h - RIGHT_MARGIN;
         for (int si = 0; si < store.data.subscriptions.size(); si++) {
             Models.Subscription sub = store.data.subscriptions.get(si);
             String key = subscriptionKey(sub, si);
             int headH = 112;
-            paintCardBase(g, x, y, cw, headH, 22);
-            Ui.text(g, Ui.elide(g, subscriptionGroupTitle(sub), Theme.bold(16), cw - 250), x + 18, y + 12, Theme.bold(16), Theme.TEXT_PRIMARY);
-            String meta = serversCountLabel(sub.profiles.size()) + " · обновлено " + shortDate(sub.updatedAt);
-            Ui.text(g, meta, x + 18, y + 42, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
-            String urlLine = sub.url == null ? "Локальный импорт" : maskedUrl(sub.url);
-            Ui.text(g, urlLine + (sub.url == null ? "" : " · " + sub.url.length() + " символов"), x + 18, y + 62, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
-            String quota;
-            if (sub.totalBytes > 0) {
-                long remain = Math.max(0, sub.totalBytes - sub.usedBytes);
-                quota = "Осталось " + formatBytes(remain) + " из " + formatBytes(sub.totalBytes) + (sub.expiresAt > 0 ? " · до " + shortDate(sub.expiresAt) : "");
-            } else quota = sub.url == null ? "Локальный профиль не требует обновления" : "Квота не указана сервером подписки · интервал " + sub.updateIntervalHours + " ч";
-            Ui.text(g, quota, x + 18, y + 82, Theme.medium(10.1f), sub.totalBytes > 0 ? Theme.ACCENT_SECONDARY : Theme.TEXT_TERTIARY);
-
-            int delW = 82, delX = x + cw - 18 - delW, btnY = y + 12;
-            boolean delHover = isHover(delX, btnY, delW, 30);
-            Ui.fillRound(g, delX, btnY, delW, 30, 12, delHover ? Theme.alpha(Theme.DANGER, 0.20f) : Theme.alpha(Theme.DANGER, 0.10f));
-            Ui.strokeRound(g, delX, btnY, delW, 30, 12, Theme.alpha(Theme.DANGER, 0.30f), 1f);
-            Ui.textCentered(g, "Удалить", delX + delW / 2f, btnY + 8, Theme.semibold(9.6f), Theme.DANGER);
-            final Models.Subscription subForDelete = sub;
-            addScrolledHotspot(delX, btnY, delW, 30, () -> confirmRemoveSubscription(subForDelete));
-            if (sub.url != null) {
-                int refW = 98, refX = delX - refW - 6;
-                boolean refHover = isHover(refX, btnY, refW, 30);
-                Ui.fillRound(g, refX, btnY, refW, 30, 12, refHover ? Theme.alpha(Theme.ACCENT, 0.24f) : Theme.alpha(Theme.ACCENT, 0.11f));
-                Ui.strokeRound(g, refX, btnY, refW, 30, 12, Theme.alpha(Theme.ACCENT, 0.36f), 1f);
-                Ui.icon(g, "refresh", refX + 10, btnY + 9, 13, Theme.ACCENT_SECONDARY, 1.6f);
-                Ui.text(g, "Обновить", refX + 28, btnY + 8, Theme.semibold(9.8f), Theme.ACCENT_SECONDARY);
-                final Models.Subscription subForRefresh = sub;
-                addScrolledHotspot(refX, btnY, refW, 30, () -> refreshSubscriptionAsync(subForRefresh));
+            boolean headVisible = y + headH > contentTop && y < visibleBottom;
+            if (headVisible) {
+                paintCardBase(g, x, y, cw, headH, 22);
+                Ui.text(g, Ui.elide(g, subscriptionGroupTitle(sub), Theme.bold(16), cw - 250), x + 18, y + 12, Theme.bold(16), Theme.TEXT_PRIMARY);
+                String meta = serversCountLabel(sub.profiles.size()) + " · обновлено " + shortDate(sub.updatedAt);
+                Ui.text(g, meta, x + 18, y + 42, Theme.regular(10.5f), Theme.TEXT_SECONDARY);
+                String urlLine = sub.url == null ? "Локальный импорт" : maskedUrl(sub.url);
+                Ui.text(g, urlLine + (sub.url == null ? "" : " · " + sub.url.length() + " символов"), x + 18, y + 62, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+                String quota;
+                if (sub.totalBytes > 0) {
+                    long remain = Math.max(0, sub.totalBytes - sub.usedBytes);
+                    quota = "Осталось " + formatBytes(remain) + " из " + formatBytes(sub.totalBytes) + (sub.expiresAt > 0 ? " · до " + shortDate(sub.expiresAt) : "");
+                } else quota = sub.url == null ? "Локальный профиль не требует обновления" : "Квота не указана сервером подписки · интервал " + sub.updateIntervalHours + " ч";
+                Ui.text(g, quota, x + 18, y + 82, Theme.medium(10.1f), sub.totalBytes > 0 ? Theme.ACCENT_SECONDARY : Theme.TEXT_TERTIARY);
+                int delW = 82, delX = x + cw - 18 - delW, btnY = y + 12;
+                boolean delHover = isHover(delX, btnY, delW, 30);
+                Ui.fillRound(g, delX, btnY, delW, 30, 12, delHover ? Theme.alpha(Theme.DANGER, 0.20f) : Theme.alpha(Theme.DANGER, 0.10f));
+                Ui.strokeRound(g, delX, btnY, delW, 30, 12, Theme.alpha(Theme.DANGER, 0.30f), 1f);
+                Ui.textCentered(g, "Удалить", delX + delW / 2f, btnY + 8, Theme.semibold(9.6f), Theme.DANGER);
+                final Models.Subscription subForDelete = sub;
+                addScrolledHotspot(delX, btnY, delW, 30, () -> confirmRemoveSubscription(subForDelete));
+                if (sub.url != null) {
+                    int refW = 98, refX = delX - refW - 6;
+                    boolean refHover = isHover(refX, btnY, refW, 30);
+                    Ui.fillRound(g, refX, btnY, refW, 30, 12, refHover ? Theme.alpha(Theme.ACCENT, 0.24f) : Theme.alpha(Theme.ACCENT, 0.11f));
+                    Ui.strokeRound(g, refX, btnY, refW, 30, 12, Theme.alpha(Theme.ACCENT, 0.36f), 1f);
+                    Ui.icon(g, "refresh", refX + 10, btnY + 9, 13, Theme.ACCENT_SECONDARY, 1.6f);
+                    Ui.text(g, "Обновить", refX + 28, btnY + 8, Theme.semibold(9.8f), Theme.ACCENT_SECONDARY);
+                    final Models.Subscription subForRefresh = sub;
+                    addScrolledHotspot(refX, btnY, refW, 30, () -> refreshSubscriptionAsync(subForRefresh));
+                }
+                homeGroupHeaderBounds.put(key, new Rectangle(x, y, cw, headH));
             }
-            homeGroupHeaderBounds.put(key, new Rectangle(x, y, cw, headH));
             y += headH;
             if (sub.profiles.isEmpty()) {
-                Ui.text(g, "В этой подписке не осталось профилей", x + 18, y + 2, Theme.regular(10.3f), Theme.TEXT_TERTIARY);
+                if (y + 30 > contentTop && y < visibleBottom) Ui.text(g, "В этой подписке не осталось профилей", x + 18, y + 2, Theme.regular(10.3f), Theme.TEXT_TERTIARY);
                 y += 30;
             } else {
                 for (Models.Profile p : sub.profiles) {
-                    paintServerRow(g, x, y, cw, rowH, false, p, !store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId));
-                    final Models.Profile target = p;
-                    addScrolledHotspot(x, y, cw, rowH, () -> selectProfile(target.id));
-                    if (y + rowH > HEADER_BOTTOM) homeProfileRowBounds.put(p.id, new Rectangle(x, y, cw, rowH));
+                    if (y + rowH > contentTop && y < visibleBottom) {
+                        paintServerRow(g, x, y, cw, rowH, false, p, !store.data.settings.autoSelectServer && p.id.equals(store.data.settings.selectedProfileId));
+                        final Models.Profile target = p;
+                        addScrolledHotspot(x, y, cw, rowH, () -> selectProfile(target.id));
+                        homeProfileRowBounds.put(p.id, new Rectangle(x, y, cw, rowH));
+                    }
                     y += rowH + gap;
                 }
             }
@@ -1617,6 +1734,7 @@ public final class RootView extends JPanel {
         Models.Profile profile = contextProfileAt(point);
         if (profile != null) {
             javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+            menu.setLightWeightPopupEnabled(false);
             javax.swing.JMenuItem delete = new javax.swing.JMenuItem("Удалить профиль «" + profile.name + "»…");
             delete.addActionListener(ev -> confirmRemoveProfile(profile.id));
             menu.add(delete);
@@ -1629,6 +1747,7 @@ public final class RootView extends JPanel {
             Models.Subscription sub = subscriptionForKey(entry.getKey());
             if (sub == null) continue;
             javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+            menu.setLightWeightPopupEnabled(false);
             javax.swing.JMenuItem delete = new javax.swing.JMenuItem("Удалить подписку «" + subscriptionGroupTitle(sub) + "»…");
             delete.addActionListener(ev -> confirmRemoveSubscription(sub));
             menu.add(delete);
@@ -1702,6 +1821,7 @@ public final class RootView extends JPanel {
     private void paintProtection(Graphics2D g) {
         int w = getWidth(), h = getHeight();
         paintHeader(g, "Защита", "Маршрутизация и поведение подключения", false);
+        clipScrolledContent(g, 112);
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.PROTECTION, 0);
         int top = 112 - sc;
@@ -1895,6 +2015,7 @@ public final class RootView extends JPanel {
         int w = getWidth(), h = getHeight();
         paintHeader(g, "Процессы", "Какие приложения идут напрямую, а какие по маршруту", false);
         paintHeaderButton(g, "Добавить", w, this::manualAddProcess);
+        clipScrolledContent(g, 112);
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.PROCESSES, 0);
         int y = 112 - sc;
@@ -1955,7 +2076,16 @@ public final class RootView extends JPanel {
             for (int i = 0; i < snapshot.size(); i++) {
                 String name = snapshot.get(i);
                 String rule = s.processRules.get(name);
+                boolean rowSelected = name.equalsIgnoreCase(selectedProcessName);
+                boolean rowHover = isHover(x + 8, py + 2, cw - 16, 38);
+                if (rowSelected) {
+                    Ui.fillRound(g, x + 8, py + 2, cw - 16, 38, 10, Theme.alpha(Theme.ACCENT, 0.10f));
+                    Ui.strokeRound(g, x + 8, py + 2, cw - 16, 38, 10, Theme.alpha(Theme.ACCENT, 0.36f), 1f);
+                } else if (rowHover) {
+                    Ui.fillRound(g, x + 8, py + 2, cw - 16, 38, 10, Theme.alpha(Theme.SURFACE_HIGH, 0.78f));
+                }
                 Ui.text(g, name, x + 20, py + 11, Theme.semibold(11.6f), Theme.TEXT_PRIMARY);
+                addScrolledHotspot(x + 8, py + 2, cw - 16, 38, () -> { selectedProcessName = name; repaint(); });
                 int bw = 116, gap = 6, bx2 = x + cw - 20 - bw * 2 - gap;
                 boolean directActive = "direct".equals(rule), proxyActive = "proxy".equals(rule);
                 for (int k = 0; k < 2; k++) {
@@ -2014,6 +2144,7 @@ public final class RootView extends JPanel {
     private void paintMore(Graphics2D g) {
         int w = getWidth(), h = getHeight();
         paintHeader(g, "Ещё", "Настройки и информация", false);
+        clipScrolledContent(g, 112);
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.MORE, 0);
         int y = 112 - sc;
@@ -2118,6 +2249,53 @@ public final class RootView extends JPanel {
         } catch (Exception e) { toast("Не удалось запустить удаление: " + e.getMessage(), true); }
     }
 
+    private void paintBackgroundImageRow(Graphics2D g, int x, int y, int w, Models.Settings s) {
+        String path = s.backgroundImagePath == null ? "" : s.backgroundImagePath;
+        boolean has = !path.isBlank();
+        Ui.text(g, "Своя картинка на фоне", x, y + 6, Theme.bold(12.2f), Theme.TEXT_PRIMARY);
+        String sub = has ? new File(path).getName() + " · нажмите, чтобы заменить" : "PNG, JPG, GIF, BMP, TIFF · картинка красиво вписывается по центру";
+        Ui.text(g, Ui.elide(g, sub, Theme.regular(9.8f), w - (has ? 236 : 146)), x, y + 28, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
+        int pickW = 104, pickX = x + w - pickW, pickY = y + 2;
+        boolean pickHover = isHover(pickX, pickY, pickW, 30);
+        Ui.fillRound(g, pickX, pickY, pickW, 30, 12, pickHover ? Theme.alpha(Theme.ACCENT, 0.26f) : Theme.alpha(Theme.ACCENT, 0.13f));
+        Ui.strokeRound(g, pickX, pickY, pickW, 30, 12, Theme.alpha(Theme.ACCENT_SECONDARY, 0.42f), 1f);
+        Ui.textCentered(g, "Выбрать…", pickX + pickW / 2f, pickY + 8, Theme.semibold(10.2f), Theme.ACCENT_SECONDARY);
+        addScrolledHotspot(pickX, pickY, pickW, 30, this::chooseBackgroundImage);
+        if (has) {
+            int clearW = 66, clearX = pickX - clearW - 8;
+            boolean clearHover = isHover(clearX, pickY, clearW, 30);
+            Ui.fillRound(g, clearX, pickY, clearW, 30, 12, clearHover ? Theme.alpha(Theme.DANGER, 0.20f) : Theme.alpha(Theme.DANGER, 0.09f));
+            Ui.strokeRound(g, clearX, pickY, clearW, 30, 12, Theme.alpha(Theme.DANGER, 0.30f), 1f);
+            Ui.textCentered(g, "Убрать", clearX + clearW / 2f, pickY + 8, Theme.semibold(9.8f), Theme.DANGER);
+            addScrolledHotspot(clearX, pickY, clearW, 30, this::resetBackgroundImage);
+        }
+    }
+
+    private void chooseBackgroundImage() {
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+        chooser.setDialogTitle("Фон Artisha Connect");
+        chooser.setAcceptAllFileFilterUsed(false);
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Изображения (PNG, JPG, GIF, BMP, TIFF)", ImageIO.getReaderFileSuffixes()));
+        if (chooser.showOpenDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return;
+        File file = chooser.getSelectedFile();
+        if (file == null || !file.isFile()) return;
+        try {
+            BufferedImage probe = ImageIO.read(file);
+            if (probe == null) { toast("Формат не поддерживается. Используйте PNG, JPG, GIF, BMP или TIFF", true); return; }
+            store.data.settings.backgroundImagePath = file.getAbsolutePath();
+            store.save();
+            customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
+            repaint();
+            toast("Фон установлен: " + file.getName(), false);
+        } catch (Exception e) { toast("Не удалось открыть картинку: " + e.getMessage(), true); }
+    }
+
+    private void resetBackgroundImage() {
+        store.data.settings.backgroundImagePath = ""; store.save();
+        customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
+        repaint(); toast("Своя картинка фона убрана", false);
+    }
+
     private void choosePaletteColor(boolean background) {
         java.awt.Color current = Theme.parseHexColor(background ? store.data.settings.backgroundColor : store.data.settings.accentColor, background ? Theme.BG : Theme.ACCENT);
         java.awt.Color picked = javax.swing.JColorChooser.showDialog(this, background ? "Цвет фона приложения" : "Цвет акцента приложения", current);
@@ -2134,14 +2312,15 @@ public final class RootView extends JPanel {
     private void paintExperiments(Graphics2D g) {
         int w = getWidth(), h = getHeight();
         paintHeader(g, "Экспериментальные настройки", "Новые возможности, которые можно включить отдельно", false);
+        clipScrolledContent(g, 112);
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.EXPERIMENTS, 0);
         int y = 112 - sc;
         Models.Settings s = store.data.settings;
 
         // Experimental switches live here: auto-select, force-kill other VPNs, packet loss, memory, ping, Zapret, Avalonia and palette.
-        Ui.fillRound(g, x, y, cw, 572, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, y, cw, 572, 26, Theme.OUTLINE_SOFT, 1f);
+        Ui.fillRound(g, x, y, cw, 698, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, 698, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ЭКСПЕРИМЕНТАЛЬНЫЕ ВОЗМОЖНОСТИ", x + 2, y);
         int ry = y + 36;
         paintToggleRow(g, x + 18, ry, cw - 36, "Авто-выбор сервера", "Экспериментально: выбирает самый быстрый доступный узел по задержке и сам переключается при сбое · ручной выбор выключает режим", s.autoSelectServer, true, this::selectAutoToggle);
@@ -2191,7 +2370,14 @@ public final class RootView extends JPanel {
             store.data.settings.paletteEnabled = !store.data.settings.paletteEnabled; store.save(); reapplyTheme();
             toast(store.data.settings.paletteEnabled ? "Цветовая палитра включена" : "Возвращена основная палитра Artisha", false);
         });
-        y += 572 + 16;
+        ry += 62;
+        paintToggleRow(g, x + 18, ry, cw - 36, "Полупрозрачное стекло", "Экспериментально: окно становится полупрозрачным, панели — как матовое стекло; текст остаётся контрастным", s.experimentalGlass, true, () -> {
+            store.data.settings.experimentalGlass = !store.data.settings.experimentalGlass; store.save(); reapplyTheme();
+            toast(store.data.settings.experimentalGlass ? "Полупрозрачное стекло включено" : "Обычное непрозрачное окно", false);
+        });
+        ry += 62;
+        paintBackgroundImageRow(g, x + 18, ry, cw - 36, s);
+        y += 698 + 16;
 
         if (s.paletteEnabled) {
             int pcw = cw;
@@ -2522,6 +2708,8 @@ public final class RootView extends JPanel {
         List<Store.LogEntry> logs = store.snapshotLogs();
         Ui.fillRound(g, x, 112, cw, h - 112 - RIGHT_MARGIN, 24, Theme.SURFACE);
         Ui.strokeRound(g, x, 112, cw, h - 112 - RIGHT_MARGIN, 24, Theme.OUTLINE_SOFT, 1f);
+        scrolledContentTop = 112;
+        g.clipRect(x + 1, 113, cw - 2, Math.max(0, h - 113 - RIGHT_MARGIN));
         if (logs.isEmpty()) {
             Ui.textCentered(g, "Журнал пока пуст", x + cw / 2f, 188, Theme.bold(16), Theme.TEXT_SECONDARY);
             Ui.textCentered(g, "Подключитесь к серверу или импортируйте подписку — события появятся здесь.", x + cw / 2f, 218, Theme.regular(11.5f), Theme.TEXT_TERTIARY);
@@ -2604,6 +2792,7 @@ public final class RootView extends JPanel {
     private void paintAbout(Graphics2D g) {
         int w = getWidth(), h = getHeight();
         paintSubHeader(g, "О приложении", "Artisha Connect для " + Platform.name() + " · " + AppInfo.VERSION_NAME + " · Beta");
+        clipScrolledContent(g, 112);
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
         int sc = scrolls.getOrDefault(Page.ABOUT, 0);
         int y = 112 - sc;
