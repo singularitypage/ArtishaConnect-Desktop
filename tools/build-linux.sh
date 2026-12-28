@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Artisha Connect Desktop — reproducible Linux x86_64 build (Ubuntu/Debian).
-# Requires: JDK 17 (jpackage/jlink/javac), Rust stable, curl, tar, mksquashfs, gcc.
+# Requires: JDK 17 (jpackage/jlink/javac), Rust stable + x86_64-unknown-linux-gnu,
+# libX11 headers (libx11-dev) for KWin blur-behind, curl, tar, mksquashfs, gcc.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="${1:-$ROOT/build-linux}"
@@ -12,12 +13,11 @@ mkdir -p "$OUT"/{classes,input,appdir,downloads}
 find "$ROOT/src/main/java" -name '*.java' -print > "$OUT/sources.txt"
 "$JDK/bin/javac" -encoding UTF-8 --release 17 -d "$OUT/classes" @"$OUT/sources.txt"
 cp -a "$ROOT/resources" "$OUT/input/resources"
+cp "$ROOT/CHANGELOG.md" "$OUT/input/resources/CHANGELOG.md"
 "$JDK/bin/jar" cfe "$OUT/input/ArtishaConnect.jar" com.artisha.connect.Main -C "$OUT/classes" .
 
-# 2. Linux ArtishaCore JNI library. For old glibc use zig cc as linker (see README-LINUX).
-if [ ! -f "$ROOT/rust-core/target/x86_64-unknown-linux-gnu/release/libartisha_core.so" ]; then
-  (cd "$ROOT/rust-core" && cargo build --release --target x86_64-unknown-linux-gnu)
-fi
+# 2. Linux ArtishaCore JNI library (includes the X11/KWin blur-behind bridge).
+(cd "$ROOT/rust-core" && cargo build --release --target x86_64-unknown-linux-gnu)
 mkdir -p "$OUT/input/resources/native"
 cp "$ROOT/rust-core/target/x86_64-unknown-linux-gnu/release/libartisha_core.so" "$OUT/input/resources/native/libartisha_core.so"
 

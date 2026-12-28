@@ -2470,7 +2470,10 @@ public final class RootView extends JPanel {
         reapplyTheme();
         if (s.experimentalGlass) {
             boolean image = hasUsableBackgroundImage();
-            toast(image ? "Стекло включено: фон — ваша размытая картинка" : "Стекло включено: фоном становится рабочий стол", false);
+            String message = image ? "Стекло включено: фон — ваша размытая картинка"
+                    : Platform.isLinux() ? "Стекло включено: прозрачность; размытие фона — в KDE Plasma (KWin)"
+                    : "Стекло включено: фоном становится рабочий стол";
+            toast(message, false);
         } else {
             toast("Стекло выключено", false);
         }

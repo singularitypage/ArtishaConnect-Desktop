@@ -77,9 +77,137 @@ fn set_backdrop_blur(title: &str, enabled: bool) -> bool {
     win_backdrop::set_blur(title, enabled)
 }
 
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "linux")]
+fn set_backdrop_blur(title: &str, enabled: bool) -> bool {
+    linux_backdrop::set_blur(title, enabled)
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "linux")))]
 fn set_backdrop_blur(_title: &str, _enabled: bool) -> bool {
     false
+}
+
+#[cfg(target_os = "linux")]
+mod linux_backdrop {
+    use std::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void, CStr};
+    use std::ptr;
+    use std::slice;
+
+    const XA_CARDINAL: c_ulong = 6;
+    const PROP_MODE_REPLACE: c_int = 0;
+
+    #[link(name = "X11")]
+    #[allow(non_snake_case)]
+    extern "C" {
+        fn XOpenDisplay(name: *const c_char) -> *mut c_void;
+        fn XCloseDisplay(display: *mut c_void) -> c_int;
+        fn XDefaultRootWindow(display: *mut c_void) -> c_ulong;
+        fn XInternAtom(display: *mut c_void, name: *const c_char, only_if_exists: c_int) -> c_ulong;
+        fn XQueryTree(display: *mut c_void, window: c_ulong, root_return: *mut c_ulong, parent_return: *mut c_ulong, children_return: *mut *mut c_ulong, nchildren_return: *mut c_uint) -> c_int;
+        fn XGetWindowProperty(display: *mut c_void, window: c_ulong, property: c_ulong, long_offset: c_long, long_length: c_long, delete: c_int, req_type: c_ulong, actual_type_return: *mut c_ulong, actual_format_return: *mut c_int, nitems_return: *mut c_ulong, bytes_after_return: *mut c_ulong, prop_return: *mut *mut u8) -> c_int;
+        fn XFetchName(display: *mut c_void, window: c_ulong, name_return: *mut *mut c_char) -> c_int;
+        fn XGetGeometry(display: *mut c_void, drawable: c_ulong, root_return: *mut c_ulong, x_return: *mut c_int, y_return: *mut c_int, width_return: *mut c_uint, height_return: *mut c_uint, border_width_return: *mut c_uint, depth_return: *mut c_uint) -> c_int;
+        fn XChangeProperty(display: *mut c_void, window: c_ulong, property: c_ulong, property_type: c_ulong, format: c_int, mode: c_int, data: *const u8, nelements: c_int) -> c_int;
+        fn XDeleteProperty(display: *mut c_void, window: c_ulong, property: c_ulong) -> c_int;
+        fn XFlush(display: *mut c_void) -> c_int;
+        fn XFree(data: *mut c_void) -> c_int;
+    }
+
+    /// KDE Plasma / KWin uses this property to blur the area behind a translucent window.
+    /// The window is located by its unique title and, when available, by _NET_WM_PID, so the
+    /// property lands on the client window rather than the window-manager frame.
+    pub fn set_blur(title: &str, enabled: bool) -> bool {
+        unsafe {
+            let display = XOpenDisplay(ptr::null());
+            if display.is_null() { return false; }
+            let result = (|| {
+                let root = XDefaultRootWindow(display);
+                let net_name = XInternAtom(display, b"_NET_WM_NAME\0".as_ptr() as *const c_char, 1);
+                let utf8 = XInternAtom(display, b"UTF8_STRING\0".as_ptr() as *const c_char, 1);
+                let net_pid = XInternAtom(display, b"_NET_WM_PID\0".as_ptr() as *const c_char, 1);
+                let blur_atom = XInternAtom(display, b"_KDE_NET_WM_BLUR_BEHIND_REGION\0".as_ptr() as *const c_char, 0);
+                if blur_atom == 0 { return false; }
+                let mut fallback = 0u64;
+                let window = find_window(display, root, title, net_name, utf8, net_pid, std::process::id() as c_long, 0, &mut fallback);
+                let window = if window != 0 { window } else { fallback };
+                if window == 0 { return false; }
+                if !enabled {
+                    XDeleteProperty(display, window, blur_atom);
+                    XFlush(display);
+                    return true;
+                }
+                let mut root_ret = 0; let mut x = 0; let mut y = 0;
+                let mut width = 0; let mut height = 0; let mut border = 0; let mut depth = 0;
+                if XGetGeometry(display, window, &mut root_ret, &mut x, &mut y, &mut width, &mut height, &mut border, &mut depth) == 0 {
+                    return false;
+                }
+                // X11 format-32 properties are passed as C longs (64-bit on x86_64 Linux).
+                let region: [c_long; 4] = [0, 0, width as c_long, height as c_long];
+                let ok = XChangeProperty(display, window, blur_atom, XA_CARDINAL, 32, PROP_MODE_REPLACE,
+                        region.as_ptr() as *const u8, 4) != 0;
+                XFlush(display);
+                ok
+            })();
+            XCloseDisplay(display);
+            result
+        }
+    }
+
+    unsafe fn get_cardinal(display: *mut c_void, window: c_ulong, atom: c_ulong) -> Option<c_long> {
+        if atom == 0 { return None; }
+        let mut actual_type = 0; let mut actual_format = 0; let mut nitems = 0; let mut bytes_after = 0;
+        let mut data: *mut u8 = ptr::null_mut();
+        let status = XGetWindowProperty(display, window, atom, 0, 1, 0, XA_CARDINAL,
+                &mut actual_type, &mut actual_format, &mut nitems, &mut bytes_after, &mut data);
+        if status != 0 || data.is_null() || actual_format != 32 || nitems < 1 {
+            if !data.is_null() { XFree(data as *mut c_void); }
+            return None;
+        }
+        let value = ptr::read_unaligned(data as *const c_long);
+        XFree(data as *mut c_void);
+        Some(value)
+    }
+
+    unsafe fn title_matches(display: *mut c_void, window: c_ulong, title: &str, net_name: c_ulong, utf8: c_ulong) -> bool {
+        let mut actual_type = 0; let mut actual_format = 0; let mut nitems = 0; let mut bytes_after = 0;
+        let mut data: *mut u8 = ptr::null_mut();
+        let status = XGetWindowProperty(display, window, net_name, 0, 256, 0, utf8,
+                &mut actual_type, &mut actual_format, &mut nitems, &mut bytes_after, &mut data);
+        if status == 0 && !data.is_null() {
+            let matched = actual_format == 8 && slice::from_raw_parts(data, nitems as usize) == title.as_bytes();
+            XFree(data as *mut c_void);
+            if matched { return true; }
+        } else if !data.is_null() {
+            XFree(data as *mut c_void);
+        }
+        let mut name: *mut c_char = ptr::null_mut();
+        if XFetchName(display, window, &mut name) != 0 && !name.is_null() {
+            let matched = CStr::from_ptr(name).to_bytes() == title.as_bytes();
+            XFree(name as *mut c_void);
+            matched
+        } else { false }
+    }
+
+    unsafe fn find_window(display: *mut c_void, parent: c_ulong, title: &str, net_name: c_ulong, utf8: c_ulong,
+            net_pid: c_ulong, pid: c_long, depth: usize, fallback: &mut c_ulong) -> c_ulong {
+        if depth > 6 { return 0; }
+        let mut root_ret = 0; let mut parent_ret = 0; let mut children: *mut c_ulong = ptr::null_mut(); let mut count = 0;
+        if XQueryTree(display, parent, &mut root_ret, &mut parent_ret, &mut children, &mut count) == 0 { return 0; }
+        let mut result = 0;
+        if !children.is_null() {
+            let kids = slice::from_raw_parts(children, count as usize);
+            for &child in kids {
+                if title_matches(display, child, title, net_name, utf8) {
+                    if get_cardinal(display, child, net_pid) == Some(pid) { result = child; break; }
+                    *fallback = child;
+                }
+                let nested = find_window(display, child, title, net_name, utf8, net_pid, pid, depth + 1, fallback);
+                if nested != 0 { result = nested; break; }
+            }
+            XFree(children as *mut c_void);
+        }
+        result
+    }
 }
 
 #[cfg(target_os = "windows")]

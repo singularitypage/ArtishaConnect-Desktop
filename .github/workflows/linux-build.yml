@@ -1,0 +1,49 @@
+name: Build Linux desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libx11-dev libgtk-3-dev mksquashfs fakeroot binutils rpm file xvfb xauth x11-utils
+      - name: Build AppImage and tarball
+        run: bash tools/build-linux.sh
+      - name: Run desktop self-test headlessly
+        run: |
+          "$JAVA_HOME/bin/java" -Dfile.encoding=UTF-8 -Djava.awt.headless=true \
+            -Dartisha.home="$PWD/build-linux/input/resources" \
+            -Dartisha.dataDir="$RUNNER_TEMP/artisha-selftest" \
+            -cp "$PWD/build-linux/input/ArtishaConnect.jar" com.artisha.connect.Main --self-test
+      - name: Test X11 blur property on a real X server
+        run: |
+          mkdir -p "$RUNNER_TEMP/x11smoke"
+          "$JAVA_HOME/bin/javac" -encoding UTF-8 -cp "$PWD/build-linux/input/ArtishaConnect.jar" -d "$RUNNER_TEMP/x11smoke" "$PWD/tools/linux/X11BlurSmoke.java"
+          xvfb-run -a "$JAVA_HOME/bin/java" -Dfile.encoding=UTF-8 \
+            -cp "$PWD/build-linux/input/ArtishaConnect.jar:$RUNNER_TEMP/x11smoke" \
+            X11BlurSmoke "$PWD/build-linux/input/resources/native/libartisha_core.so"
+      - name: Generate Linux checksums
+        run: |
+          cd build-linux
+          sha256sum ArtishaConnect-Linux-*-x86_64.AppImage ArtishaConnect-Linux-*-x86_64.tar.gz > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: artisha-connect-linux
+          path: |
+            build-linux/ArtishaConnect-Linux-*-x86_64.AppImage
+            build-linux/ArtishaConnect-Linux-*-x86_64.tar.gz
+            build-linux/SHA256SUMS-linux.txt
