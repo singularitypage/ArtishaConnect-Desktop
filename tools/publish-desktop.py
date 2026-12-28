@@ -94,6 +94,7 @@ def main() -> int:
     ap.add_argument("--portable", required=True)
     ap.add_argument("--skip-upload", action="store_true")
     ap.add_argument("--dry-run-tag")
+    ap.add_argument("--linux-dir", help="Directory with the Linux AppImage/tar.gz; also adds linux-latest.json")
     args = ap.parse_args()
     ws = pathlib.Path(args.workspace).resolve()
     project = ws / "ArtishaConnectDesktop"
@@ -127,6 +128,42 @@ def main() -> int:
     (rel / "SHA256SUMS.txt").write_text("".join(f"{sha256(p)}  {p.name}\n" for p in sums), encoding="utf-8")
     print("latest.json:", version, version_code, "installer", installer.stat().st_size, "bytes", manifest["installer"]["sha256"])
     print("portable", portable.stat().st_size, "bytes", manifest["portable"]["sha256"])
+    linux_assets = []
+    linux_formats = []
+    if args.linux_dir:
+        linux_dir = pathlib.Path(args.linux_dir).resolve()
+        base_version = version.split("-")[0]
+        appimage = linux_dir / f"ArtishaConnect-Linux-{version}-x86_64.AppImage"
+        tarball = linux_dir / f"ArtishaConnect-Linux-{version}-x86_64.tar.gz"
+        for required in (appimage, tarball):
+            if not required.is_file(): raise SystemExit("missing Linux asset: " + str(required))
+        def linux_entry(path: pathlib.Path) -> dict:
+            return {"name": path.name, "url": f"https://github.com/{REPO}/releases/download/v{version}/{path.name}", "sha256": sha256(path), "sizeBytes": path.stat().st_size}
+        linux_manifest = {
+            "schema": 1,
+            "versionName": version,
+            "versionCode": version_code,
+            "publishedAt": published_at,
+            "notes": changelog_notes(project, version),
+            "installer": linux_entry(appimage),
+            "portable": linux_entry(tarball),
+        }
+        linux_assets = [appimage, tarball]
+        linux_formats = ["AppImage", "tar.gz"]
+        deb = linux_dir / f"artisha-connect_{base_version}-1_amd64.deb"
+        if deb.is_file():
+            linux_manifest["debian"] = linux_entry(deb); linux_assets.append(deb); linux_formats.append(".deb")
+        rpm = linux_dir / f"artisha-connect-{base_version}-1.x86_64.rpm"
+        if rpm.is_file():
+            linux_manifest["rpm"] = linux_entry(rpm); linux_assets.append(rpm); linux_formats.append(".rpm")
+        linux_latest = linux_dir / "linux-latest.json"
+        linux_latest.write_text(json.dumps(linux_manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+        linux_sums = linux_assets + [linux_latest]
+        linux_checksums = linux_dir / "SHA256SUMS-linux.txt"
+        linux_checksums.write_text("".join(f"{sha256(p)}  {p.name}\n" for p in linux_sums), encoding="utf-8")
+        linux_assets += [linux_latest, linux_checksums]
+        print("linux-latest.json:", version, version_code, "installer", appimage.stat().st_size, "bytes", linux_manifest["installer"]["sha256"])
+        print("linux formats:", ", ".join(linux_formats))
     if args.skip_upload:
         print("SKIP_UPLOAD")
         return 0
@@ -141,11 +178,15 @@ def main() -> int:
     except urllib.error.HTTPError as e:
         if e.code != 404:
             raise
-    body = changelog_notes(project, version) + "\n\nУстановщик EXE и портативный ZIP. Исходники — в asset `ArtishaConnectDesktop-" + version + "-source.zip`. OTA-манифест: latest.json."
-    release = req("POST", f"{API}/repos/{REPO}/releases", tok, json.dumps({"tag_name": tag, "target_commitish": "main", "name": f"Artisha Connect для Windows {version}", "body": body, "draft": True, "prerelease": False}).encode("utf-8"))
+    has_linux = bool(linux_assets)
+    platforms = "Windows и Linux" if has_linux else "Windows"
+    body = changelog_notes(project, version) + "\n\nWindows: EXE-установщик и портативный ZIP."
+    if has_linux: body += "\nLinux: " + ", ".join(linux_formats) + "."
+    body += "\nИсходники — в asset `ArtishaConnectDesktop-" + version + "-source.zip`. OTA-манифесты: latest.json" + (", linux-latest.json" if has_linux else "") + "."
+    release = req("POST", f"{API}/repos/{REPO}/releases", tok, json.dumps({"tag_name": tag, "target_commitish": "main", "name": f"Artisha Connect для {platforms} {version}", "body": body, "draft": True, "prerelease": False}).encode("utf-8"))
     rid = release["id"]
     print("draft release", tag, "id", rid)
-    assets = [installer, portable, source, latest, rel / "SHA256SUMS.txt", rel / "ArtishaConnect-Setup.exe"]
+    assets = [installer, portable, source, latest, rel / "SHA256SUMS.txt", rel / "ArtishaConnect-Setup.exe"] + linux_assets
     for a in assets:
         upload_asset(REPO, rid, a, tok)
     published = req("PATCH", f"{API}/repos/{REPO}/releases/{rid}", tok, json.dumps({"draft": False, "prerelease": False, "make_latest": "true"}).encode("utf-8"))
