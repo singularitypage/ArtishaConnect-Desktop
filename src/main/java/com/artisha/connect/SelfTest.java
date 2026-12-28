@@ -208,8 +208,9 @@ public final class SelfTest {
             check(appearanceReloaded.experimentalGlass && "C:\\Users\\Test\\wallpaper.webp.png".equals(appearanceReloaded.backgroundImagePath),
                     "Experimental glass and custom background path survive persistence");
             Theme.setGlass(true);
-            check(Theme.isGlass() && Theme.SURFACE.getAlpha() < 255 && Theme.TEXT_PRIMARY.getAlpha() == 255 && Theme.OUTLINE.getAlpha() < 100,
-                    "Glass mode keeps cards translucent while text stays opaque");
+            check(Theme.isGlass() && Theme.SURFACE.getAlpha() <= 180 && Theme.SIDEBAR.getAlpha() < 150
+                    && Theme.TEXT_PRIMARY.getAlpha() == 255 && Theme.OUTLINE.getAlpha() < 100,
+                    "Glass mode keeps cards deeply translucent while text stays opaque");
             Theme.apply("DARK");
             check(!Theme.isGlass() && Theme.SURFACE.getAlpha() == 255,
                     "Theme reset disables glass and restores opaque surfaces");

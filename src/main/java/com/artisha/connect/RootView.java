@@ -330,6 +330,10 @@ public final class RootView extends JPanel {
     void reapplyTheme() {
         Theme.apply(store.data.settings.themeMode);
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
+        // Glass without a usable custom picture would leave the window without its intended backdrop.
+        if (store.data.settings.experimentalGlass && !hasUsableBackgroundImage()) {
+            store.data.settings.experimentalGlass = false; store.save();
+        }
         Theme.setGlass(store.data.settings.experimentalGlass);
         Theme.installDarkUiDefaults();
         backdropCache = null; backdropCacheW = -1; backdropCacheH = -1;
@@ -596,18 +600,42 @@ public final class RootView extends JPanel {
             sg.dispose();
             if (isGlass() && Theme.isGlass()) {
                 // Frosted glass over the user's wallpaper: blur the backdrop once per resize, not per frame.
-                float[] kernel = new float[81];
-                java.util.Arrays.fill(kernel, 1f / 81f);
-                BufferedImage blurred = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-                Graphics2D bg = blurred.createGraphics();
-                bg.drawImage(new ConvolveOp(new Kernel(9, 9, kernel), ConvolveOp.EDGE_NO_OP, null).filter(scaled, null), 0, 0, null);
-                bg.dispose();
-                scaled = blurred;
+                scaled = frostedBackdrop(scaled, w, h);
             }
             customBackdropCache = scaled; customBackdropPath = path; customBackdropMtime = mtime;
             customBackdropW = w; customBackdropH = h;
             return scaled;
         } catch (Throwable ignored) { return null; }
+    }
+
+    /**
+     * Strong, smooth frosted backdrop. The image is reduced to a fifth, box-blurred three times
+     * at that size and scaled back up; one cached pass per resize replaces the earlier weak 9x9
+     * full-resolution convolution. This keeps the glass visibly blurred even on detailed photos.
+     */
+    private static BufferedImage frostedBackdrop(BufferedImage source, int w, int h) {
+        try {
+            int sw = Math.max(1, w / 5), sh = Math.max(1, h / 5);
+            BufferedImage small = new BufferedImage(sw, sh, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D sg = small.createGraphics();
+            try {
+                sg.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                sg.drawImage(source, 0, 0, sw, sh, null);
+            } finally { sg.dispose(); }
+            int ks = 9;
+            float[] kernel = new float[ks * ks];
+            java.util.Arrays.fill(kernel, 1f / (ks * ks));
+            ConvolveOp blur = new ConvolveOp(new Kernel(ks, ks, kernel), ConvolveOp.EDGE_NO_OP, null);
+            for (int pass = 0; pass < 3; pass++) small = blur.filter(small, null);
+            BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D og = out.createGraphics();
+            try {
+                og.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                og.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                og.drawImage(small, 0, 0, w, h, null);
+            } finally { og.dispose(); }
+            return out;
+        } catch (Throwable ignored) { return source; }
     }
 
     private void paintBackdrop(Graphics2D g) {
@@ -2252,8 +2280,10 @@ public final class RootView extends JPanel {
     private void paintBackgroundImageRow(Graphics2D g, int x, int y, int w, Models.Settings s) {
         String path = s.backgroundImagePath == null ? "" : s.backgroundImagePath;
         boolean has = !path.isBlank();
-        Ui.text(g, "Своя картинка на фоне", x, y + 6, Theme.bold(12.2f), Theme.TEXT_PRIMARY);
-        String sub = has ? new File(path).getName() + " · нажмите, чтобы заменить" : "PNG, JPG, GIF, BMP, TIFF · картинка красиво вписывается по центру";
+        Ui.text(g, "Картинка для стекла и фона", x, y + 6, Theme.bold(12.2f), Theme.TEXT_PRIMARY);
+        String sub = has
+                ? new File(path).getName() + (s.experimentalGlass ? " · размывается в режиме стекла" : " · нажмите, чтобы заменить")
+                : "PNG, JPG, GIF, BMP, TIFF · выберите картинку для стекла";
         Ui.text(g, Ui.elide(g, sub, Theme.regular(9.8f), w - (has ? 236 : 146)), x, y + 28, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
         int pickW = 104, pickX = x + w - pickW, pickY = y + 2;
         boolean pickHover = isHover(pickX, pickY, pickW, 30);
@@ -2271,29 +2301,62 @@ public final class RootView extends JPanel {
         }
     }
 
-    private void chooseBackgroundImage() {
+    private boolean hasUsableBackgroundImage() {
+        if (store == null || store.data == null) return false;
+        String path = store.data.settings.backgroundImagePath;
+        if (path == null || path.isBlank()) return false;
+        File file = new File(path);
+        if (!file.isFile()) return false;
+        try { return ImageIO.read(file) != null; } catch (Exception ignored) { return false; }
+    }
+
+    private void toggleExperimentalGlass() {
+        Models.Settings s = store.data.settings;
+        if (s.experimentalGlass) {
+            s.experimentalGlass = false; store.save(); reapplyTheme();
+            toast("Стекло выключено", false);
+            return;
+        }
+        // Glass replaces the built-in scenery with the user's picture. Ask for one if nothing
+        // usable is selected, and only enable the mode once the image has actually loaded.
+        if (!hasUsableBackgroundImage()) {
+            if (!pickBackgroundImage(false)) return;
+            s = store.data.settings;
+            if (!hasUsableBackgroundImage()) return;
+        }
+        s.experimentalGlass = true; store.save(); reapplyTheme();
+        toast("Стекло включено: штатный фон заменён вашей размытой картинкой", false);
+    }
+
+    private boolean pickBackgroundImage(boolean announce) {
         javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
-        chooser.setDialogTitle("Фон Artisha Connect");
+        chooser.setDialogTitle("Фон и стекло Artisha Connect");
         chooser.setAcceptAllFileFilterUsed(false);
         chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Изображения (PNG, JPG, GIF, BMP, TIFF)", ImageIO.getReaderFileSuffixes()));
-        if (chooser.showOpenDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return;
+        if (chooser.showOpenDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return false;
         File file = chooser.getSelectedFile();
-        if (file == null || !file.isFile()) return;
+        if (file == null || !file.isFile()) return false;
         try {
             BufferedImage probe = ImageIO.read(file);
-            if (probe == null) { toast("Формат не поддерживается. Используйте PNG, JPG, GIF, BMP или TIFF", true); return; }
+            if (probe == null) { toast("Формат не поддерживается. Используйте PNG, JPG, GIF, BMP или TIFF", true); return false; }
             store.data.settings.backgroundImagePath = file.getAbsolutePath();
             store.save();
             customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
             repaint();
-            toast("Фон установлен: " + file.getName(), false);
-        } catch (Exception e) { toast("Не удалось открыть картинку: " + e.getMessage(), true); }
+            if (announce) toast("Фон установлен: " + file.getName(), false);
+            return true;
+        } catch (Exception e) { toast("Не удалось открыть картинку: " + e.getMessage(), true); return false; }
     }
 
+    private void chooseBackgroundImage() { pickBackgroundImage(true); }
+
     private void resetBackgroundImage() {
-        store.data.settings.backgroundImagePath = ""; store.save();
+        boolean wasGlass = store.data.settings.experimentalGlass;
+        store.data.settings.backgroundImagePath = "";
+        store.data.settings.experimentalGlass = false; store.save();
         customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
-        repaint(); toast("Своя картинка фона убрана", false);
+        reapplyTheme();
+        toast(wasGlass ? "Картинка убрана, стекло выключено — возвращён штатный фон" : "Своя картинка фона убрана", false);
     }
 
     private void choosePaletteColor(boolean background) {
@@ -2371,10 +2434,7 @@ public final class RootView extends JPanel {
             toast(store.data.settings.paletteEnabled ? "Цветовая палитра включена" : "Возвращена основная палитра Artisha", false);
         });
         ry += 62;
-        paintToggleRow(g, x + 18, ry, cw - 36, "Полупрозрачное стекло", "Экспериментально: окно становится полупрозрачным, панели — как матовое стекло; текст остаётся контрастным", s.experimentalGlass, true, () -> {
-            store.data.settings.experimentalGlass = !store.data.settings.experimentalGlass; store.save(); reapplyTheme();
-            toast(store.data.settings.experimentalGlass ? "Полупрозрачное стекло включено" : "Обычное непрозрачное окно", false);
-        });
+        paintToggleRow(g, x + 18, ry, cw - 36, "Полупрозрачное стекло", "Отключает штатный фон и включает вашу картинку как размытое стекло; панели полупрозрачные, текст остаётся контрастным", s.experimentalGlass, true, this::toggleExperimentalGlass);
         ry += 62;
         paintBackgroundImageRow(g, x + 18, ry, cw - 36, s);
         y += 698 + 16;

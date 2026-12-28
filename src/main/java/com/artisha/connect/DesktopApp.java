@@ -31,6 +31,15 @@ public final class DesktopApp {
         try { javax.swing.UIManager.setLookAndFeel(javax.swing.UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignored) {}
         Theme.apply(store.data.settings.themeMode);
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
+        // Migrate installs that enabled glass before it required a custom backdrop.
+        if (store.data.settings.experimentalGlass) {
+            String bgPath = store.data.settings.backgroundImagePath;
+            boolean usable = false;
+            if (bgPath != null && !bgPath.isBlank()) {
+                try { usable = ImageIO.read(new java.io.File(bgPath)) != null; } catch (Exception ignored) {}
+            }
+            if (!usable) { store.data.settings.experimentalGlass = false; store.save(); }
+        }
         Theme.setGlass(store.data.settings.experimentalGlass);
         Theme.installDarkUiDefaults();
         Engine engine = new Engine(store);
