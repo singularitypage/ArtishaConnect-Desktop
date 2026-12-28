@@ -58,7 +58,7 @@ import java.util.concurrent.TimeUnit;
 
 /** The entire Artisha Connect desktop window is a custom-painted, responsive-retina-safe panel. */
 public final class RootView extends JPanel {
-    public enum Page { HOME, LOCATIONS, PROTECTION, PROCESSES, EXPERIMENTS, MORE, LOGS, LEGAL, ABOUT }
+    public enum Page { HOME, LOCATIONS, PROTECTION, PROCESSES, EXPERIMENTS, MORE, LOGS, LEGAL, ABOUT, HISTORY }
 
     private static final int SIDEBAR_W = 236;
     private static final int MAIN_X = 264;
@@ -88,6 +88,7 @@ public final class RootView extends JPanel {
     private final Set<String> collapsedSubscriptions = new HashSet<>();
     /** Bounds recorded by the last HOME paint so tests can verify the painted hit areas. */
     private final Rectangle homeUpdatePlaqueBounds = new Rectangle();
+    private final Rectangle homeUpdateBannerBounds = new Rectangle();
     private final Rectangle headerStatusBounds = new Rectangle();
     private final Rectangle betaBadgeBounds = new Rectangle();
     private String lastSidebarStateTitle = "";
@@ -98,6 +99,16 @@ public final class RootView extends JPanel {
     /** Cached wrapped journal rows; avoids reflowing/redacting every log on every paint. */
     private final List<LogRenderBlock> logRenderBlocks = new ArrayList<>();
     private int logRenderWidth = -1, logRenderSize = -1, logRenderTotalHeight = 0;
+    /** Cached wrapped release-history rows for the current content width. */
+    private final List<HistoryRenderLine> historyRenderLines = new ArrayList<>();
+    private int historyLayoutWidth = -1, historyContentHeight = 0;
+    private static final class HistoryRenderLine {
+        final int kind, y, xOffset; final String text, secondary; final boolean dot;
+        HistoryRenderLine(int kind, int y, String text, String secondary, int xOffset, boolean dot) {
+            this.kind = kind; this.y = y; this.text = text; this.secondary = secondary;
+            this.xOffset = xOffset; this.dot = dot;
+        }
+    }
     private long logRenderFirstTs = 0L, logRenderLastTs = 0L;
     private String logRenderLastMessage = "";
     private int logRenderBuilds = 0;
@@ -307,6 +318,7 @@ public final class RootView extends JPanel {
     boolean clickForTest(int x, int y) { return handleHotspotClick(x, y); }
     boolean isSubscriptionCollapsedForTest(String id) { return collapsedSubscriptions.contains(id); }
     Rectangle homeUpdatePlaqueBoundsForTest() { return homeUpdatePlaqueBounds.width > 0 ? new Rectangle(homeUpdatePlaqueBounds) : null; }
+    Rectangle homeUpdateBannerBoundsForTest() { return homeUpdateBannerBounds.width > 0 ? new Rectangle(homeUpdateBannerBounds) : null; }
     Rectangle headerStatusBoundsForTest() { return headerStatusBounds.width > 0 ? new Rectangle(headerStatusBounds) : null; }
     Rectangle betaBadgeBoundsForTest() { return betaBadgeBounds.width > 0 ? new Rectangle(betaBadgeBounds) : null; }
     String headerStatusLabelForTest() { return headerStatusLabel(); }
@@ -390,8 +402,8 @@ public final class RootView extends JPanel {
         }));
     }
     public void setPage(Page p) {
-        if (p == Page.LOGS || p == Page.LEGAL || p == Page.ABOUT) {
-            if (this.page != Page.LOGS && this.page != Page.LEGAL && this.page != Page.ABOUT) previousPage = this.page;
+        if (p == Page.LOGS || p == Page.LEGAL || p == Page.ABOUT || p == Page.HISTORY) {
+            if (this.page != Page.LOGS && this.page != Page.LEGAL && this.page != Page.ABOUT && this.page != Page.HISTORY) previousPage = this.page;
         } else previousPage = p;
         this.page = p; scrolls.put(p, 0);
         if (live && p == Page.PROCESSES && !processesScanning && (activeProcesses.isEmpty() || System.currentTimeMillis() - processesRefreshedAt > 15000)) refreshProcesses();
@@ -552,6 +564,7 @@ public final class RootView extends JPanel {
         content.clipRect(SIDEBAR_W, 0, getWidth() - SIDEBAR_W, getHeight());
         updateCardOnScreen = false;
         homeUpdatePlaqueBounds.setBounds(0, 0, 0, 0);
+        homeUpdateBannerBounds.setBounds(0, 0, 0, 0);
         homeGroupHeaderBounds.clear(); homeProfileRowBounds.clear(); homeAutoRowBounds.setBounds(0, 0, 0, 0);
         try {
             switch (page) {
@@ -564,6 +577,7 @@ public final class RootView extends JPanel {
                 case LOGS: paintLogs(content); break;
                 case LEGAL: paintLegal(content); break;
                 case ABOUT: paintAbout(content); break;
+                case HISTORY: paintHistory(content); break;
             }
         } finally { content.dispose(); }
         paintSidebar(g);
@@ -704,7 +718,7 @@ public final class RootView extends JPanel {
         Page[] pages = {Page.HOME, Page.LOCATIONS, Page.PROTECTION, Page.PROCESSES, Page.EXPERIMENTS, Page.MORE};
         int y = 134;
         for (int i = 0; i < labels.length; i++) {
-            boolean active = page == pages[i] || (pages[i] == Page.MORE && (page == Page.LOGS || page == Page.LEGAL || page == Page.ABOUT));
+            boolean active = page == pages[i] || (pages[i] == Page.MORE && (page == Page.LOGS || page == Page.LEGAL || page == Page.ABOUT || page == Page.HISTORY));
             boolean hover = isHover(16, y, 204, 46);
             if (active) Ui.fillRound(g, 16, y, 204, 46, 15, Theme.ACCENT_SOFT);
             else if (hover) Ui.fillRound(g, 16, y, 204, 46, 15, Theme.alpha(Theme.SURFACE_HIGH, 0.55f));
@@ -886,8 +900,15 @@ public final class RootView extends JPanel {
         paintHeader(g, "Главная", "Личный прокси для вашего сервера", true);
         paintHomeUpdatePlaque(g);
         int contentW = w - MAIN_X - RIGHT_MARGIN;
+        int heroY = 112;
+        if (isHomeUpdateBannerActive()) {
+            paintHomeUpdateBanner(g, MAIN_X, heroY, contentW, 48);
+            heroY += 56;
+        }
+        // The right column (traffic + mode + engine) needs 366 px. With the update banner
+        // the hero shrinks only to that floor, so all cards stay readable without overlap.
         int heroW = Math.min(560, contentW - 330);
-        int heroY = 112, heroH = 390;
+        int heroH = Math.max(366, 390 - (heroY - 112));
         int rightX = MAIN_X + heroW + 18, rightW = w - RIGHT_MARGIN - rightX;
         paintHero(g, MAIN_X, heroY, heroW, heroH);
         int ry = heroY;
@@ -982,6 +1003,32 @@ public final class RootView extends JPanel {
         addHotspot(px, py, plaqueW, plaqueH, this::openUpdateDialog);
     }
 
+    /** The large in-content HOME offer is shown only while a newer build is available. */
+    private boolean isHomeUpdateBannerActive() {
+        return updater != null && updater.manifest() != null && updater.phase() == Updater.Phase.AVAILABLE;
+    }
+
+    /** Prominent OTA banner below the fixed HOME header; clicking it opens the full update dialog. */
+    private void paintHomeUpdateBanner(Graphics2D g, int x, int y, int w, int h) {
+        Updater.Manifest m = updater.manifest();
+        if (m == null) return;
+        boolean hover = isHover(x, y, w, h);
+        Ui.fillRound(g, x, y, w, h, 18, Theme.alpha(Theme.ACCENT, hover ? 0.22f : 0.14f));
+        Ui.strokeRound(g, x, y, w, h, 18, Theme.alpha(Theme.ACCENT_SECONDARY, hover ? 0.72f : 0.45f), 1.1f);
+        Ui.icon(g, "download", x + 18, y + (h - 22) / 2, 22, Theme.ACCENT_SECONDARY, 1.8f);
+        Ui.text(g, Ui.elide(g, "Доступно обновление " + m.versionName, Theme.bold(13.4f), w - 180),
+                x + 52, y + 7, Theme.bold(13.4f), Theme.TEXT_PRIMARY);
+        String detail = "Установлено " + AppInfo.VERSION_NAME + " · нажмите, чтобы открыть и скачать"
+                + (m.sizeBytes > 0 ? " · " + formatBytes(m.sizeBytes) : "");
+        Ui.text(g, Ui.elide(g, detail, Theme.regular(9.7f), w - 180), x + 52, y + 26, Theme.regular(9.7f), Theme.TEXT_SECONDARY);
+        int labelW = 80, labelX = x + w - labelW - 12, labelY = y + (h - 28) / 2;
+        Ui.fillRound(g, labelX, labelY, labelW, 28, 10, Theme.alpha(Theme.ACCENT, hover ? 0.32f : 0.20f));
+        Ui.textCentered(g, "Открыть", labelX + labelW / 2f, labelY + 7, Theme.semibold(10.2f), Theme.ACCENT_SECONDARY);
+        Ui.icon(g, "chevron", labelX + labelW - 4, y + (h - 14) / 2, 14, hover ? Theme.TEXT_PRIMARY : Theme.TEXT_TERTIARY, 1.7f);
+        homeUpdateBannerBounds.setBounds(x, y, w, h);
+        addHotspot(x, y, w, h, this::openUpdateDialog);
+    }
+
     private String formatRate(long bytesPerSecond) { return formatBytes(Math.max(0, bytesPerSecond)) + "/с"; }
     private String formatDuration(long connectedAt) {
         if (connectedAt <= 0) return "00:00";
@@ -1010,7 +1057,7 @@ public final class RootView extends JPanel {
         boolean connecting = ph == Engine.Phase.CONNECTING || ph == Engine.Phase.DISCONNECTING;
         Ui.fillRoundGradient(g, x, y, w, h, 30, Theme.HERO_TOP, Theme.HERO_BOTTOM);
         Ui.strokeRound(g, x, y, w, h, 30, Theme.HERO_BORDER, 1.2f);
-        int cx = x + w / 2, cy = y + 187, r = 82; int stroke = 17;
+        int cx = x + w / 2, cy = y + h / 2 - 8, r = 82; int stroke = 17;
         float elapsed = (float) Math.max(0L, System.nanoTime() - phaseStartNanos) / 1_000_000_000f;
         if (connected) {
             try {
@@ -2224,14 +2271,16 @@ public final class RootView extends JPanel {
         y += 170;
 
         int cy = y;
-        Ui.fillRound(g, x, cy, cw, 144, 26, Theme.SURFACE);
-        Ui.strokeRound(g, x, cy, cw, 144, 26, Theme.OUTLINE_SOFT, 1f);
+        Ui.fillRound(g, x, cy, cw, 198, 26, Theme.SURFACE);
+        Ui.strokeRound(g, x, cy, cw, 198, 26, Theme.OUTLINE_SOFT, 1f);
         paintSectionLabel(g, "ДОКУМЕНТЫ", x + 2, cy);
         paintLinkRow(g, x + 18, cy + 34, cw - 36, 50, "lock", "Пользовательское соглашение", "Для пользователей в Российской Федерации · редакция 1.0", "Открыть", () -> setPage(Page.LEGAL));
         g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 54, cy + 86, x + cw - 18, cy + 86);
         paintLinkRow(g, x + 18, cy + 88, cw - 36, 50, "info", "О приложении и лицензиях", "Artisha Connect " + AppInfo.VERSION_NAME + " · ArtishaCore 1.0.0 · sing-box 1.14.10", "Подробнее", () -> setPage(Page.ABOUT));
+        g.setColor(Theme.OUTLINE_SOFT); g.drawLine(x + 54, cy + 140, x + cw - 18, cy + 140);
+        paintLinkRow(g, x + 18, cy + 142, cw - 36, 50, "history", "История версий", "Полный список изменений — от 1.0.0 до " + AppInfo.VERSION_NAME, "Открыть", () -> setPage(Page.HISTORY));
 
-        int uy = cy + 162;
+        int uy = cy + 216;
         int bottom = paintUpdateCard(g, x, uy, cw);
         Ui.text(g, "Artisha Connect для " + Platform.name() + " · версия " + AppInfo.VERSION_NAME + " · Beta · x64 · сборка 26.12.2026", x + 4, bottom + 2, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
         bottom += 24;
@@ -2847,6 +2896,97 @@ public final class RootView extends JPanel {
         c.dispose();
         maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN - 18));
         scrolls.put(Page.LEGAL, clamp(sc, 0, maxPageScroll));
+    }
+
+    private void paintHistory(Graphics2D g) {
+        int w = getWidth(), h = getHeight();
+        java.util.List<ReleaseHistory.Release> releases = ReleaseHistory.load();
+        paintSubHeader(g, "История версий", "Все релизы ПК · 1.0.0 → " + AppInfo.VERSION_NAME + " · всего " + releases.size());
+        int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
+        int sc = scrolls.getOrDefault(Page.HISTORY, 0);
+        Ui.fillRound(g, x, 112, cw, h - 112 - RIGHT_MARGIN, 24, Theme.SURFACE);
+        Ui.strokeRound(g, x, 112, cw, h - 112 - RIGHT_MARGIN, 24, Theme.OUTLINE_SOFT, 1f);
+        Graphics2D c = (Graphics2D) g.create();
+        try {
+            c.clipRect(x + 1, 114, cw - 2, h - 114 - RIGHT_MARGIN - 2);
+            buildHistoryLayout(c, cw - 64);
+            int top = 132 - sc;
+            for (HistoryRenderLine line : historyRenderLines) {
+                int ly = top + line.y;
+                if (ly + 36 < 114 || ly > h - RIGHT_MARGIN - 4) continue;
+                int tx = x + 32 + line.xOffset;
+                switch (line.kind) {
+                    case 0:
+                        Ui.fillRound(c, x + 18, ly, cw - 36, 34, 12, Theme.alpha(Theme.ACCENT, 0.12f));
+                        Ui.text(c, line.text, x + 32, ly + 8, Theme.bold(15.4f), Theme.ACCENT_SECONDARY);
+                        if (line.secondary != null && !line.secondary.isEmpty()) {
+                            Ui.textRight(c, line.secondary, x + cw - 34, ly + 12, Theme.medium(10.2f), Theme.TEXT_TERTIARY);
+                        }
+                        break;
+                    case 1:
+                        Ui.text(c, line.text, tx, ly, Theme.bold(12.4f), Theme.TEXT_PRIMARY);
+                        break;
+                    case 2:
+                        if (line.dot) {
+                            c.setColor(Theme.ACCENT_SECONDARY);
+                            c.fill(new Ellipse2D.Float(tx - 10, ly + 6, 4.5f, 4.5f));
+                        }
+                        Ui.text(c, line.text, tx, ly, Theme.regular(11.2f), Theme.TEXT_SECONDARY);
+                        break;
+                    case 3:
+                        Ui.text(c, line.text, tx, ly, Theme.regular(11.2f), Theme.TEXT_SECONDARY);
+                        break;
+                    case 4:
+                        c.setColor(Theme.OUTLINE_SOFT); c.drawLine(x + 32, ly, x + cw - 32, ly);
+                        break;
+                }
+            }
+        } finally { c.dispose(); }
+        maxPageScroll = Math.max(0, (132 + historyContentHeight) - (h - RIGHT_MARGIN - 18));
+        scrolls.put(Page.HISTORY, clamp(sc, 0, maxPageScroll));
+    }
+
+    /** Wraps every changelog block once per content width, keeping the long page cheap to repaint. */
+    private void buildHistoryLayout(Graphics2D g, int textW) {
+        if (historyLayoutWidth == textW) return;
+        historyRenderLines.clear();
+        java.util.List<ReleaseHistory.Release> releases = ReleaseHistory.load();
+        int y = 0;
+        for (int ri = 0; ri < releases.size(); ri++) {
+            ReleaseHistory.Release release = releases.get(ri);
+            if (ri > 0) {
+                historyRenderLines.add(new HistoryRenderLine(4, y + 6, "", "", 0, false));
+                y += 22;
+            }
+            historyRenderLines.add(new HistoryRenderLine(0, y, release.version, release.date, 0, false));
+            y += 48;
+            for (ReleaseHistory.Block block : release.blocks) {
+                String text = cleanMarkdown(block.text);
+                if (block.kind == ReleaseHistory.Kind.SECTION) {
+                    y += 4;
+                    for (String line : Ui.wrap(g, text, Theme.bold(12.4f), textW)) {
+                        historyRenderLines.add(new HistoryRenderLine(1, y, line, "", 0, false));
+                        y += 19;
+                    }
+                    y += 4;
+                } else if (block.kind == ReleaseHistory.Kind.BULLET) {
+                    java.util.List<String> lines = Ui.wrap(g, text, Theme.regular(11.2f), textW - 18);
+                    for (int i = 0; i < lines.size(); i++) {
+                        historyRenderLines.add(new HistoryRenderLine(2, y, lines.get(i), "", 16, i == 0));
+                        y += 17;
+                    }
+                    y += 3;
+                } else {
+                    for (String line : Ui.wrap(g, text, Theme.regular(11.2f), textW)) {
+                        historyRenderLines.add(new HistoryRenderLine(3, y, line, "", 0, false));
+                        y += 17;
+                    }
+                    y += 6;
+                }
+            }
+        }
+        historyContentHeight = y + 14;
+        historyLayoutWidth = textW;
     }
 
     private void paintAbout(Graphics2D g) {

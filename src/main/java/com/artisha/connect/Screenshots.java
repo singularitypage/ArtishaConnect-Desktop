@@ -56,6 +56,7 @@ public final class Screenshots {
         view.setPage(RootView.Page.LOGS); render(view, outDir.resolve("06-logs.png"));
         view.setPage(RootView.Page.LEGAL); render(view, outDir.resolve("07-legal.png"));
         view.setPage(RootView.Page.ABOUT); render(view, outDir.resolve("08-about.png"));
+        view.setPage(RootView.Page.HISTORY); render(view, outDir.resolve("33-history.png"));
         view.setPage(RootView.Page.HOME);
         engine.setDemoState(Engine.Phase.DISCONNECTED, "", 0, 0, 0, 0, 0);
         render(view, outDir.resolve("09-home-disconnected.png"));
@@ -153,12 +154,12 @@ public final class Screenshots {
         Engine engine = new Engine(store);
         RootView view = new RootView(store, engine, false);
         // A deliberately short viewport makes every page (Locations, Protection, Processes,
-        // Experiments, More, Logs, Legal, About) scrollable so the regression check covers all scroll formulas.
+        // Experiments, More, Logs, Legal, About, History) scrollable so the regression check covers all scroll formulas.
         view.setSize(1240, 560);
         view.setMemorySnapshot(new MemoryMonitor.Snapshot(184L * 1024 * 1024, 16L * 1024 * 1024 * 1024, 9_800L * 1024 * 1024, 6_200L * 1024 * 1024));
         view.setProcessesForDemo(java.util.Arrays.asList("chrome.exe", "discord.exe", "explorer.exe", "roblox.exe", "steam.exe", "telegram.exe"));
         int checked = 0;
-        RootView.Page[] pages = {RootView.Page.LOCATIONS, RootView.Page.PROTECTION, RootView.Page.PROCESSES, RootView.Page.EXPERIMENTS, RootView.Page.MORE, RootView.Page.LOGS, RootView.Page.LEGAL, RootView.Page.ABOUT};
+        RootView.Page[] pages = {RootView.Page.LOCATIONS, RootView.Page.PROTECTION, RootView.Page.PROCESSES, RootView.Page.EXPERIMENTS, RootView.Page.MORE, RootView.Page.LOGS, RootView.Page.LEGAL, RootView.Page.ABOUT, RootView.Page.HISTORY};
         for (RootView.Page page : pages) {
             view.setPage(page);
             BufferedImage image = new BufferedImage(1240, 560, BufferedImage.TYPE_INT_RGB);

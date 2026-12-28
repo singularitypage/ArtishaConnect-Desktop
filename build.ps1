@@ -39,6 +39,8 @@ $argFile = Join-Path $Build 'sources.txt'
 if ($LASTEXITCODE -ne 0) { throw 'javac failed' }
 
 Copy-Item -LiteralPath $Resources -Destination (Join-Path $AppDir 'resources') -Recurse -Force
+# The in-app release history reads the same root changelog from the packaged resources.
+Copy-Item -LiteralPath (Join-Path $ProjectRoot 'CHANGELOG.md') -Destination (Join-Path $AppDir 'resources\CHANGELOG.md') -Force
 Copy-Item -LiteralPath (Join-Path $MemoryProbeDir 'ArtishaMemProbe.exe') -Destination (Join-Path $AppDir 'resources\bin\ArtishaMemProbe.exe') -Force
 & $Jar cfe (Join-Path $AppDir 'ArtishaConnect.jar') com.artisha.connect.Main -C $Classes .
 if ($LASTEXITCODE -ne 0) { throw 'jar failed' }

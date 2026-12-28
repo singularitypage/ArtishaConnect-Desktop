@@ -456,6 +456,15 @@ public final class SelfTest {
             check(elevationScript.contains("-Verb RunAs") && elevationScript.contains("--autostart") && ConnectionProbe.TOTAL_BUDGET_MS == 3000,
                     "Windows elevation helper preserves arguments and the health-probe budget is hard-bounded to 3 seconds");
 
+            List<ReleaseHistory.Release> history = ReleaseHistory.load();
+            check(history.size() >= 42 && history.get(0).version.equals(AppInfo.VERSION_NAME)
+                    && history.get(history.size() - 1).version.equals("1.0.0")
+                    && history.get(history.size() - 1).blocks.get(0).text.contains("Первая полноценная"),
+                    "Release history contains every desktop version from 1.0.0 to current");
+            check(!history.get(0).blocks.isEmpty() && history.get(0).blocks.stream().anyMatch(b -> b.kind == ReleaseHistory.Kind.SECTION)
+                    && history.get(0).blocks.stream().anyMatch(b -> b.kind == ReleaseHistory.Kind.BULLET),
+                    "Release history parses sections and bullets from changelog entries");
+
             // HOME update plaque: all offered phases with a manifest, exact hotspot, no hero overlap.
             Store plaqueStore = new Store(tmp.resolve("home-update-plaque"));
             Models.AppData plaqueData = Screenshots.demoData();
@@ -486,10 +495,16 @@ public final class SelfTest {
             plaqueUpdater.setDemoStateForScreenshots(Updater.Phase.ERROR, null, 0, 0, 0); paintView(plaqueView);
             check(plaqueView.homeUpdatePlaqueBoundsForTest() == null, "ERROR without a manifest shows no update plaque");
             plaqueUpdater.setDemoStateForScreenshots(Updater.Phase.CHECKING, plaqueManifest, 0, plaqueManifest.sizeBytes, 0); paintView(plaqueView);
-            check(plaqueView.homeUpdatePlaqueBoundsForTest() == null, "CHECKING hides the HOME update plaque");
+            check(plaqueView.homeUpdatePlaqueBoundsForTest() == null && plaqueView.homeUpdateBannerBoundsForTest() == null,
+                    "CHECKING hides the HOME update plaque and large banner");
             plaqueUpdater.setDemoStateForScreenshots(Updater.Phase.UP_TO_DATE, plaqueManifest, 0, plaqueManifest.sizeBytes, 0); paintView(plaqueView);
-            check(plaqueView.homeUpdatePlaqueBoundsForTest() == null, "UP_TO_DATE hides the HOME update plaque");
+            check(plaqueView.homeUpdatePlaqueBoundsForTest() == null && plaqueView.homeUpdateBannerBoundsForTest() == null,
+                    "UP_TO_DATE hides the HOME update plaque and large banner");
             plaqueUpdater.setDemoStateForScreenshots(Updater.Phase.AVAILABLE, plaqueManifest, 0, plaqueManifest.sizeBytes, 0); paintView(plaqueView);
+            Rectangle offeredBanner = plaqueView.homeUpdateBannerBoundsForTest();
+            check(offeredBanner != null && offeredBanner.x >= 264 && offeredBanner.y >= 112 && offeredBanner.width > 400
+                    && offeredBanner.height >= 44 && plaqueView.hasHotspotForTest(offeredBanner),
+                    "HOME shows a large available-update banner below the header with a working hotspot");
             Rectangle offeredPlaque = plaqueView.homeUpdatePlaqueBoundsForTest();
             check(offeredPlaque != null && plaqueView.clickForTest(offeredPlaque.x + 8, offeredPlaque.y + 10)
                     && plaqueView.page() == RootView.Page.HOME,
@@ -612,7 +627,8 @@ public final class SelfTest {
             // Offscreen rendering smoke test for every page
             Path shots = tmp.resolve("shots");
             Screenshots.render(shots);
-            check(Files.isRegularFile(shots.resolve("01-home-connected.png")) && Files.size(shots.resolve("01-home-connected.png")) > 20_000, "All desktop pages render offscreen");
+            check(Files.isRegularFile(shots.resolve("01-home-connected.png")) && Files.size(shots.resolve("01-home-connected.png")) > 20_000
+                    && Files.isRegularFile(shots.resolve("33-history.png")) && Files.size(shots.resolve("33-history.png")) > 20_000, "All desktop pages render offscreen");
             check(Files.isRegularFile(shots.resolve("11-update-downloading.png")) && Files.size(shots.resolve("11-update-downloading.png")) > 20_000
                 && Files.isRegularFile(shots.resolve("12-update-ready.png")), "Update download/ready status bar renders");
             check(Files.isRegularFile(shots.resolve("20-home-update-available.png")) && Files.size(shots.resolve("20-home-update-available.png")) > 20_000
