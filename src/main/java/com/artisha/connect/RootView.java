@@ -146,6 +146,8 @@ public final class RootView extends JPanel {
     private long customBackdropMtime = 0L;
     private int customBackdropW = -1, customBackdropH = -1;
     private boolean glassPerPixel = false;
+    /** Last successfully applied native blur state; avoids redundant window-style updates. */
+    private Boolean lastBackdropBlur;
     private final ScheduledExecutorService memoryExecutor;
     private Timer timer;
     private volatile Engine.Phase lastEnginePhase = Engine.Phase.DISCONNECTED;
@@ -382,23 +384,32 @@ public final class RootView extends JPanel {
             supported = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
                     .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT);
         } catch (Throwable ignored) {}
-        glassPerPixel = glass && supported;
+        // Keep the frame permanently per-pixel-translucent when the OS supports it. Switching an
+        // already displayable AWT window from opaque to translucent is unreliable on Windows (the
+        // toggle appeared to do nothing until restart). An opaque backdrop is still painted in
+        // normal mode, while glass mode simply stops filling the transparent pixels.
+        glassPerPixel = supported;
         setOpaque(!glassPerPixel);
         if (frame != null) {
             try {
                 if (glassPerPixel) {
-                    frame.setBackground(new Color(0, 0, 0, 0));
-                    try { frame.setOpacity(1.0f); } catch (Throwable ignored) {}
+                    Color current = frame.getBackground();
+                    if (current == null || current.getAlpha() != 0) frame.setBackground(new Color(0, 0, 0, 0));
+                    try { if (Math.abs(frame.getOpacity() - 1.0f) > 0.001f) frame.setOpacity(1.0f); } catch (Throwable ignored) {}
                 } else {
                     Color base = Theme.BG;
-                    frame.setBackground(new Color(base.getRed(), base.getGreen(), base.getBlue()));
+                    Color current = frame.getBackground();
+                    Color solidBase = new Color(base.getRed(), base.getGreen(), base.getBlue());
+                    if (current == null || !current.equals(solidBase)) frame.setBackground(solidBase);
                     try { frame.setOpacity(glass ? 0.94f : 1.0f); } catch (Throwable ignored) {}
                 }
             } catch (Throwable ignored) {}
         }
-        applyBackdropBlur(frame);
-        // The frame may not have a native handle until it becomes visible; retry on the next EDT turn.
-        if (frame != null) SwingUtilities.invokeLater(() -> applyBackdropBlur(windowFrame()));
+        if (frame != null) {
+            if (frame.isShowing()) applyBackdropBlur(frame);
+            // At startup there is no native handle yet; apply the blur after the frame is shown.
+            else SwingUtilities.invokeLater(() -> applyBackdropBlur(windowFrame()));
+        }
         backdropCache = null; backdropCacheW = -1; backdropCacheH = -1;
         customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
         repaint();
@@ -408,7 +419,10 @@ public final class RootView extends JPanel {
     private void applyBackdropBlur(JFrame frame) {
         if (frame == null) return;
         boolean want = isGlass() && !hasUsableBackgroundImage();
-        CoreService.setBackdropBlur(frame.getTitle(), want);
+        if (lastBackdropBlur != null && lastBackdropBlur.booleanValue() == want) return;
+        try {
+            if (CoreService.setBackdropBlur(frame.getTitle(), want)) lastBackdropBlur = want;
+        } catch (Throwable ignored) {}
     }
 
     public void setUpdater(Updater updater) {

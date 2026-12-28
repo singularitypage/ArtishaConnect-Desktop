@@ -18,4 +18,6 @@ public final class RustCore {
     public static native String nativeSha256File(String path);
     /** Windows-only blur-behind hook; returns false on other platforms or if the window is not found. */
     public static native boolean nativeSetBackdropBlur(String windowTitle, boolean enabled);
+    /** Advanced accent-policy control used for tuning the Windows backdrop effect. */
+    public static native boolean nativeSetBackdropBlurMode(String windowTitle, int state, int flags, int gradientColor);
 }

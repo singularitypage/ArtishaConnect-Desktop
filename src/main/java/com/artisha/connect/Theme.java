@@ -77,15 +77,15 @@ public final class Theme {
         glass = enabled;
         if (!enabled) return;
         // alpha(Color, float) takes a 0..1 fraction, so byte opacities are divided by 255 here.
-        BG = alpha(BG, 104 / 255f); BG_DEEP = alpha(BG_DEEP, 126 / 255f);
-        BACKDROP_TOP = alpha(BACKDROP_TOP, 96 / 255f); BACKDROP_BOTTOM = alpha(BACKDROP_BOTTOM, 118 / 255f);
-        SIDEBAR = alpha(SIDEBAR, 112 / 255f); SIDEBAR_TOP = alpha(SIDEBAR_TOP, 116 / 255f); SIDEBAR_BOTTOM = alpha(SIDEBAR_BOTTOM, 100 / 255f);
+        BG = alpha(BG, 88 / 255f); BG_DEEP = alpha(BG_DEEP, 112 / 255f);
+        BACKDROP_TOP = alpha(BACKDROP_TOP, 60 / 255f); BACKDROP_BOTTOM = alpha(BACKDROP_BOTTOM, 84 / 255f);
+        SIDEBAR = alpha(SIDEBAR, 106 / 255f); SIDEBAR_TOP = alpha(SIDEBAR_TOP, 110 / 255f); SIDEBAR_BOTTOM = alpha(SIDEBAR_BOTTOM, 96 / 255f);
         // Frosted cards must visibly let the blurred wallpaper through, while text stays fully opaque.
-        SURFACE = alpha(SURFACE, 158 / 255f); SURFACE_ELEVATED = alpha(SURFACE_ELEVATED, 170 / 255f); SURFACE_HIGH = alpha(SURFACE_HIGH, 182 / 255f);
-        ACCENT_SOFT = alpha(ACCENT_SOFT, 124 / 255f);
-        HERO_TOP = alpha(HERO_TOP, 168 / 255f); HERO_BOTTOM = alpha(HERO_BOTTOM, 150 / 255f);
-        HERO_TRACK = alpha(HERO_TRACK, 158 / 255f); HERO_INNER = alpha(HERO_INNER, 138 / 255f);
-        TOAST_BG = alpha(TOAST_BG, 224 / 255f); CHIP_BG = alpha(CHIP_BG, 214 / 255f); STATUS_BAR_BG = alpha(STATUS_BAR_BG, 224 / 255f);
+        SURFACE = alpha(SURFACE, 142 / 255f); SURFACE_ELEVATED = alpha(SURFACE_ELEVATED, 154 / 255f); SURFACE_HIGH = alpha(SURFACE_HIGH, 168 / 255f);
+        ACCENT_SOFT = alpha(ACCENT_SOFT, 110 / 255f);
+        HERO_TOP = alpha(HERO_TOP, 152 / 255f); HERO_BOTTOM = alpha(HERO_BOTTOM, 136 / 255f);
+        HERO_TRACK = alpha(HERO_TRACK, 144 / 255f); HERO_INNER = alpha(HERO_INNER, 126 / 255f);
+        TOAST_BG = alpha(TOAST_BG, 218 / 255f); CHIP_BG = alpha(CHIP_BG, 206 / 255f); STATUS_BAR_BG = alpha(STATUS_BAR_BG, 218 / 255f);
     }
 
     private static void setDefaultDark() {

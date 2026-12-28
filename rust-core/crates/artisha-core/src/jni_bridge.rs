@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring};
+use jni::sys::{jboolean, jint, jstring};
 use jni::JNIEnv;
 use serde_json::{json, Map, Value};
 
@@ -51,6 +51,27 @@ pub extern "system" fn Java_com_artisha_vpn_rust_RustCore_nativeSetBackdropBlur<
     if set_backdrop_blur(&title, enabled != 0) { 1 } else { 0 }
 }
 
+#[no_mangle]
+pub extern "system" fn Java_com_artisha_vpn_rust_RustCore_nativeSetBackdropBlurMode<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    title: JString<'local>,
+    state: jint,
+    flags: jint,
+    color: jint,
+) -> jboolean {
+    let Some(title) = read_string(&mut env, &title) else { return 0; };
+    if set_backdrop_blur_mode(&title, state, flags, color as u32) { 1 } else { 0 }
+}
+
+#[cfg(target_os = "windows")]
+fn set_backdrop_blur_mode(title: &str, state: i32, flags: i32, color: u32) -> bool {
+    win_backdrop::set_blur_policy(title, state, flags, color)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_backdrop_blur_mode(_title: &str, _state: i32, _flags: i32, _color: u32) -> bool { false }
+
 #[cfg(target_os = "windows")]
 fn set_backdrop_blur(title: &str, enabled: bool) -> bool {
     win_backdrop::set_blur(title, enabled)
@@ -90,15 +111,22 @@ mod win_backdrop {
     /// The app window is undecorated and has a unique title, so the native handle is resolved
     /// by title without exposing AWT internals or depending on a JNA installation.
     pub fn set_blur(title: &str, enabled: bool) -> bool {
+        // AccentFlags = 2 (ACCENT_FLAG_DRAW_ALL_BORDERS) produced a black overlay on some
+        // Windows 11 builds, hiding the desktop behind the blur. Flags = 0 keeps the blur
+        // transparent and lets the current desktop content show through correctly.
+        set_blur_policy(title, if enabled { 3 } else { 0 }, 0, 0)
+    }
+
+    pub fn set_blur_policy(title: &str, state: i32, flags: i32, color: u32) -> bool {
         let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
         let hwnd = unsafe { FindWindowW(std::ptr::null(), wide.as_ptr()) };
         if hwnd == 0 {
             return false;
         }
         let mut policy = AccentPolicy {
-            state: if enabled { 3 } else { 0 },
-            flags: 2,
-            gradient_color: 0,
+            state,
+            flags,
+            gradient_color: color,
             animation_id: 0,
         };
         let mut data = WindowCompositionAttributeData {
