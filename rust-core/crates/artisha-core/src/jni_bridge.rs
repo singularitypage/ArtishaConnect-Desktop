@@ -122,9 +122,9 @@ mod linux_backdrop {
             if display.is_null() { return false; }
             let result = (|| {
                 let root = XDefaultRootWindow(display);
-                let net_name = XInternAtom(display, b"_NET_WM_NAME\0".as_ptr() as *const c_char, 1);
-                let utf8 = XInternAtom(display, b"UTF8_STRING\0".as_ptr() as *const c_char, 1);
-                let net_pid = XInternAtom(display, b"_NET_WM_PID\0".as_ptr() as *const c_char, 1);
+                let net_name = XInternAtom(display, b"_NET_WM_NAME\0".as_ptr() as *const c_char, 0);
+                let utf8 = XInternAtom(display, b"UTF8_STRING\0".as_ptr() as *const c_char, 0);
+                let net_pid = XInternAtom(display, b"_NET_WM_PID\0".as_ptr() as *const c_char, 0);
                 let blur_atom = XInternAtom(display, b"_KDE_NET_WM_BLUR_BEHIND_REGION\0".as_ptr() as *const c_char, 0);
                 if blur_atom == 0 { return false; }
                 let mut fallback = 0u64;
