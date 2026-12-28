@@ -176,6 +176,7 @@ public final class Models {
         public boolean showMemoryUsage = false;
         public String connectionMode = "PROXY"; // PROXY (system proxy) or TUN (full VPN adapter)
         public Map<String, String> processRules = new LinkedHashMap<>(); // exe name (lowercase) -> direct | proxy
+        public Map<String, String> siteRules = new LinkedHashMap<>(); // domain suffix / IP -> direct | proxy
         public String themeMode = "DARK";
         public boolean newYearTheme = true;
         public boolean showPacketLoss = false;
@@ -207,6 +208,7 @@ public final class Models {
             m.put("backgroundColor", backgroundColor);
             m.put("connectionMode", connectionMode);
             m.put("processRules", new LinkedHashMap<String, Object>(processRules));
+            m.put("siteRules", new LinkedHashMap<String, Object>(siteRules));
             return m;
         }
 
@@ -228,6 +230,12 @@ public final class Models {
             for (Map.Entry<String, Object> e : rules.entrySet()) {
                 String action = Json.str(e.getValue());
                 if ("direct".equals(action) || "proxy".equals(action)) s.processRules.put(e.getKey().toLowerCase(java.util.Locale.US), action);
+            }
+            Map<String, Object> siteRules = Json.object(m.get("siteRules"));
+            for (Map.Entry<String, Object> e : siteRules.entrySet()) {
+                String action = Json.str(e.getValue());
+                String site = SiteRules.normalizeSite(e.getKey());
+                if (!site.isEmpty() && ("direct".equals(action) || "proxy".equals(action))) s.siteRules.put(site, action);
             }
             String tm = Json.str(m.get("themeMode")); if (!tm.isEmpty()) s.themeMode = tm;
             s.newYearTheme = !m.containsKey("newYearTheme") || Json.bool(m.get("newYearTheme"));

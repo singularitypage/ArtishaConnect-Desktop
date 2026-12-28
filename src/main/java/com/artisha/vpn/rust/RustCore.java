@@ -16,4 +16,6 @@ public final class RustCore {
     public static native String nativeParseRemoteMetadata(String userinfo, String updateInterval);
     public static native String nativeRedactLog(String message);
     public static native String nativeSha256File(String path);
+    /** Windows-only blur-behind hook; returns false on other platforms or if the window is not found. */
+    public static native boolean nativeSetBackdropBlur(String windowTitle, boolean enabled);
 }

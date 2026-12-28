@@ -221,6 +221,8 @@ public final class Ui {
                 p.moveTo(13.5, 2.2); p.lineTo(4.2, 13.4); p.lineTo(10.9, 13.4); p.lineTo(9.9, 21.8); p.lineTo(19.8, 10); p.lineTo(13.1, 10); p.closePath(); c.fill(p); break;
             case "folder":
                 p.moveTo(3, 6.5); p.lineTo(9.5, 6.5); p.lineTo(11.5, 9); p.lineTo(21, 9); p.lineTo(21, 19); p.lineTo(3, 19); p.closePath(); c.draw(p); break;
+            case "image":
+                c.draw(roundRect(3.5, 4.5, 17, 15, 3)); p.moveTo(5, 17); p.lineTo(10, 12); p.lineTo(13, 15); p.lineTo(15.5, 12.5); p.lineTo(19.5, 16.5); c.draw(p); c.fill(new Ellipse2D.Double(14.6, 7, 2.2, 2.2)); break;
             case "snow":
                 c.draw(new Line2D.Double(12, 3, 12, 21)); c.draw(new Line2D.Double(4.2, 7.5, 19.8, 16.5)); c.draw(new Line2D.Double(19.8, 7.5, 4.2, 16.5)); break;
             case "apps":

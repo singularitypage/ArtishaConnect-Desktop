@@ -40,6 +40,10 @@ public final class SelfTest {
             // Native Rust core through JNI
             check(CoreService.init(), "Rust JNI loads: " + (CoreService.init() ? "ok" : CoreService.loadError()));
             check(CoreService.rustVersion().contains("ArtishaCore 1.0.0"), "ArtishaCore reports 1.0.0");
+            boolean blurSymbol = false;
+            try { com.artisha.vpn.rust.RustCore.nativeSetBackdropBlur("__artisha_missing_window__", true); blurSymbol = true; }
+            catch (Throwable ignored) {}
+            check(blurSymbol, "Native desktop backdrop-blur JNI symbol is available");
             check("\"C:\\Program Files\\Artisha Connect\\Artisha Connect.exe\" --autostart".equals(
                     AutoStart.commandLineFor("C:\\Program Files\\Artisha Connect\\Artisha Connect.exe")),
                     "Autostart Run command quotes the packaged launcher and passes --autostart");
@@ -94,6 +98,34 @@ public final class SelfTest {
             Process ruledCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", ruledFile.toString()).redirectErrorStream(true).start();
             String ruledOut = new String(ruledCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             check(ruledCheck.waitFor() == 0, "sing-box accepts process_name routing rules" + (ruledOut.isEmpty() ? "" : ": " + ruledOut));
+            settings.siteRules.put("Example.COM", "direct");
+            settings.siteRules.put("https://ChatGPT.com/c/123", "proxy");
+            settings.siteRules.put("8.8.8.8", "proxy");
+            String siteConfig = CoreService.buildEngineConfig(profiles.get(0), profiles, settings, 2080, 19099);
+            Map<String, Object> siteParsed = Json.object(Json.parse(siteConfig));
+            List<Object> routeRules = Json.array(Json.object(siteParsed.get("route")).get("rules"));
+            Map<String, Object> firstSiteRule = Json.object(routeRules.get(0));
+            Map<String, Object> secondSiteRule = Json.object(routeRules.get(1));
+            Map<String, Object> ipSiteRule = Json.object(routeRules.get(2));
+            Map<String, Object> firstProcessRule = Json.object(routeRules.get(3));
+            check(Json.array(firstSiteRule.get("domain_suffix")).contains("example.com") && "direct".equals(firstSiteRule.get("outbound"))
+                    && Json.array(secondSiteRule.get("domain_suffix")).contains("chatgpt.com") && "proxy".equals(secondSiteRule.get("outbound"))
+                    && Json.array(ipSiteRule.get("ip_cidr")).contains("8.8.8.8/32")
+                    && Json.array(firstProcessRule.get("process_name")).contains("roblox.exe"),
+                    "Manual site rules are inserted above process and generated route rules");
+            Path siteFile = tmp.resolve("engine-site-rules.json"); Files.writeString(siteFile, siteConfig, StandardCharsets.UTF_8);
+            Process siteCheck = new ProcessBuilder(CoreService.singBoxExe().toString(), "check", "-c", siteFile.toString()).redirectErrorStream(true).start();
+            String siteOut = new String(siteCheck.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            check(siteCheck.waitFor() == 0, "sing-box accepts manual domain and IP routing rules" + (siteOut.isEmpty() ? "" : ": " + siteOut));
+            Models.Settings siteReloaded = Models.Settings.fromPersistJson(settings.toPersistJson());
+            check("direct".equals(siteReloaded.siteRules.get("example.com")) && "proxy".equals(siteReloaded.siteRules.get("chatgpt.com"))
+                    && "proxy".equals(siteReloaded.siteRules.get("8.8.8.8")),
+                    "Manual site rules survive persistence and URL inputs are normalized");
+            check("sub.example.com".equals(SiteRules.normalizeSite("https://Sub.Example.com./path?q=1"))
+                    && "example.com".equals(SiteRules.normalizeSite("*.example.com"))
+                    && "8.8.8.8".equals(SiteRules.normalizeSite("8.8.8.8"))
+                    && SiteRules.normalizeSite("not a site").isEmpty(),
+                    "Site input accepts domains, URLs, wildcards and IP literals while rejecting spaces");
             String tunConfig = CoreService.buildTunConfig(profiles.get(0), profiles, settings, 19099);
             check(tunConfig.contains("\"type\": \"tun\"") && tunConfig.contains("\"process_name\""), "TUN config keeps Rust TUN inbound and process rules");
             check(tunConfig.contains("\"mtu\": 1400"), "TUN config uses Windows-safe UDP MTU 1400");
@@ -131,7 +163,7 @@ public final class SelfTest {
             check(vmessCheck.waitFor() == 0, "sing-box accepts VMess XUDP TUN config" + (vmessOut.isEmpty() ? "" : ": " + vmessOut));
             if (Platform.isWindows()) check(Files.isRegularFile(CoreService.resource("bin").resolve("wintun.dll")), "Wintun driver bundled beside sing-box.exe");
             else check(Files.isExecutable(CoreService.singBoxExe()), "Linux sing-box binary is bundled and executable");
-            settings.processRules.clear();
+            settings.processRules.clear(); settings.siteRules.clear();
 
             // Country flags: emoji and country names resolve to bundled offline PNG assets.
             CountryFlags.Flag fiFlag = CountryFlags.flagFor("🇫🇮 Быстрый узел");
@@ -214,6 +246,19 @@ public final class SelfTest {
             Theme.apply("DARK");
             check(!Theme.isGlass() && Theme.SURFACE.getAlpha() == 255,
                     "Theme reset disables glass and restores opaque surfaces");
+            Store glassNoImage = new Store(tmp.resolve("glass-no-image"));
+            glassNoImage.data.settings.experimentalGlass = true; glassNoImage.data.settings.backgroundImagePath = "";
+            RootView glassNoImageView = new RootView(glassNoImage, new Engine(glassNoImage), false);
+            glassNoImageView.reapplyTheme();
+            check(glassNoImage.data.settings.experimentalGlass && Theme.isGlass(),
+                    "Glass mode works without a custom picture and keeps the desktop backdrop enabled");
+            Theme.apply("DARK");
+            Store backdropStore = new Store(tmp.resolve("backdrop-image-store"));
+            BufferedImage pasted = new BufferedImage(12, 8, BufferedImage.TYPE_INT_ARGB); pasted.setRGB(0, 0, 0x80FF0000);
+            String savedBackdrop = BackdropImageSupport.store(backdropStore, new BackdropImageSupport.Selection(pasted, "clip.png"));
+            BufferedImage storedBackdrop = javax.imageio.ImageIO.read(new java.io.File(savedBackdrop));
+            check(Files.isRegularFile(Path.of(savedBackdrop)) && storedBackdrop != null && storedBackdrop.getWidth() == 12
+                    && storedBackdrop.getHeight() == 8, "Pasted or dropped wallpaper is saved as a persistent PNG copy");
 
             // Desktop telemetry: non-secret config metadata for the admin panel.
             Models.Profile ownProfile = makeProfile("own-1", "vless", "node.artishavpn.hopto.org");

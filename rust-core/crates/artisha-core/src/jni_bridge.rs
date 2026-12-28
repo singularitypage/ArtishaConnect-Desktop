@@ -36,6 +36,80 @@ pub extern "system" fn Java_com_artisha_vpn_rust_RustCore_nativeVersion<'local>(
     java_string(&mut env, CORE_VERSION.to_string())
 }
 
+/// Applies the native Windows blur-behind to the app window when glass is used without a custom image.
+/// On platforms without a supported compositor hook it is a harmless no-op returning false.
+#[no_mangle]
+pub extern "system" fn Java_com_artisha_vpn_rust_RustCore_nativeSetBackdropBlur<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    title: JString<'local>,
+    enabled: jboolean,
+) -> jboolean {
+    let Some(title) = read_string(&mut env, &title) else {
+        return 0;
+    };
+    if set_backdrop_blur(&title, enabled != 0) { 1 } else { 0 }
+}
+
+#[cfg(target_os = "windows")]
+fn set_backdrop_blur(title: &str, enabled: bool) -> bool {
+    win_backdrop::set_blur(title, enabled)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_backdrop_blur(_title: &str, _enabled: bool) -> bool {
+    false
+}
+
+#[cfg(target_os = "windows")]
+mod win_backdrop {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct AccentPolicy {
+        state: i32,
+        flags: i32,
+        gradient_color: u32,
+        animation_id: i32,
+    }
+
+    #[repr(C)]
+    struct WindowCompositionAttributeData {
+        attribute: i32,
+        data: *mut c_void,
+        size_of_data: usize,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn FindWindowW(class_name: *const u16, window_name: *const u16) -> isize;
+        fn SetWindowCompositionAttribute(hwnd: isize, data: *mut WindowCompositionAttributeData) -> i32;
+    }
+
+    /// `SetWindowCompositionAttribute(WCA_ACCENT_POLICY)` with ACCENT_ENABLE_BLURBEHIND (3).
+    /// The app window is undecorated and has a unique title, so the native handle is resolved
+    /// by title without exposing AWT internals or depending on a JNA installation.
+    pub fn set_blur(title: &str, enabled: bool) -> bool {
+        let wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        let hwnd = unsafe { FindWindowW(std::ptr::null(), wide.as_ptr()) };
+        if hwnd == 0 {
+            return false;
+        }
+        let mut policy = AccentPolicy {
+            state: if enabled { 3 } else { 0 },
+            flags: 2,
+            gradient_color: 0,
+            animation_id: 0,
+        };
+        let mut data = WindowCompositionAttributeData {
+            attribute: 19,
+            data: (&mut policy as *mut AccentPolicy).cast(),
+            size_of_data: std::mem::size_of::<AccentPolicy>(),
+        };
+        unsafe { SetWindowCompositionAttribute(hwnd, &mut data) != 0 }
+    }
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_artisha_vpn_rust_RustCore_nativeConfigOrigin<'local>(
     mut env: JNIEnv<'local>,

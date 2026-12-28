@@ -221,6 +221,26 @@ public final class RootView extends JPanel {
         addMouseListener(mouse);
         addMouseMotionListener(mouse);
         addMouseWheelListener(mouse);
+        if (!GraphicsEnvironment.isHeadless()) {
+            // Dropping an image anywhere on the app replaces the custom backdrop immediately.
+            BackdropImageSupport.installDropTarget(this, selection -> {
+                if (selection != null) SwingUtilities.invokeLater(() -> applyBackdropSelection(selection));
+            });
+            int shortcutMask = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+            getInputMap(javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW).put(
+                    javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_V, shortcutMask), "pasteBackdropImage");
+            getActionMap().put("pasteBackdropImage", new javax.swing.AbstractAction() {
+                @Override public void actionPerformed(java.awt.event.ActionEvent e) {
+                    if (page != Page.EXPERIMENTS) return;
+                    BackdropImageSupport.Selection selection = BackdropImageSupport.fromClipboard();
+                    if (selection == null) {
+                        toast("В буфере нет изображения. Скопируйте картинку или файл изображения.", true);
+                        return;
+                    }
+                    applyBackdropSelection(selection);
+                }
+            });
+        }
         lastEnginePhase = engine.phase();
         engine.addListener(() -> {
             Engine.Phase nowPhase = engine.phase();
@@ -342,10 +362,6 @@ public final class RootView extends JPanel {
     void reapplyTheme() {
         Theme.apply(store.data.settings.themeMode);
         if (store.data.settings.paletteEnabled) Theme.applyCustomPalette(store.data.settings.accentColor, store.data.settings.backgroundColor);
-        // Glass without a usable custom picture would leave the window without its intended backdrop.
-        if (store.data.settings.experimentalGlass && !hasUsableBackgroundImage()) {
-            store.data.settings.experimentalGlass = false; store.save();
-        }
         Theme.setGlass(store.data.settings.experimentalGlass);
         Theme.installDarkUiDefaults();
         backdropCache = null; backdropCacheW = -1; backdropCacheH = -1;
@@ -380,10 +396,21 @@ public final class RootView extends JPanel {
                 }
             } catch (Throwable ignored) {}
         }
+        applyBackdropBlur(frame);
+        // The frame may not have a native handle until it becomes visible; retry on the next EDT turn.
+        if (frame != null) SwingUtilities.invokeLater(() -> applyBackdropBlur(windowFrame()));
         backdropCache = null; backdropCacheW = -1; backdropCacheH = -1;
         customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
         repaint();
     }
+
+    /** Native desktop blur is used only when glass has no custom image behind it. */
+    private void applyBackdropBlur(JFrame frame) {
+        if (frame == null) return;
+        boolean want = isGlass() && !hasUsableBackgroundImage();
+        CoreService.setBackdropBlur(frame.getTitle(), want);
+    }
+
     public void setUpdater(Updater updater) {
         this.updater = updater;
         if (updater != null) updater.addListener(() -> SwingUtilities.invokeLater(() -> {
@@ -2086,9 +2113,39 @@ public final class RootView extends JPanel {
         afterRoutingChange();
     }
 
+    private void manualAddSiteRule() {
+        String raw = (String) javax.swing.JOptionPane.showInputDialog(this,
+                "Домен или ссылка (например, example.com или https://site.ru/page):",
+                "Artisha Connect · Добавить сайт", javax.swing.JOptionPane.QUESTION_MESSAGE, null, null, "");
+        if (raw == null || raw.trim().isEmpty()) return;
+        String site = SiteRules.normalizeSite(raw);
+        if (site.isEmpty()) { toast("Введите корректный домен или ссылку, например example.com", true); return; }
+        String[] options = {"По маршруту", "Напрямую", "Отмена"};
+        int choice = javax.swing.JOptionPane.showOptionDialog(this,
+                "Как пускать " + site + "?\nПравило действует на сайт и его поддомены.",
+                "Artisha Connect · Правило сайта", javax.swing.JOptionPane.DEFAULT_OPTION,
+                javax.swing.JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        if (choice == 0) applySiteRule(site, "proxy", false);
+        else if (choice == 1) applySiteRule(site, "direct", false);
+    }
+
+    private void applySiteRule(String rawSite, String action, boolean toggle) {
+        String site = SiteRules.normalizeSite(rawSite);
+        if (site.isEmpty()) return;
+        Models.Settings s = store.data.settings;
+        if ("remove".equals(action) || (toggle && action.equals(s.siteRules.get(site)))) s.siteRules.remove(site);
+        else if ("proxy".equals(action) || "direct".equals(action)) s.siteRules.put(site, action);
+        store.save();
+        String state = s.siteRules.containsKey(site)
+                ? ("proxy".equals(s.siteRules.get(site)) ? "по маршруту" : "напрямую") : "снято";
+        store.addLog(1, "Правило сайта " + site + ": " + state);
+        toast(site + ": " + state, false);
+        afterRoutingChange();
+    }
+
     private void paintProcesses(Graphics2D g) {
         int w = getWidth(), h = getHeight();
-        paintHeader(g, "Процессы", "Какие приложения идут напрямую, а какие по маршруту", false);
+        paintHeader(g, "Процессы", "Приложения и сайты: что идёт напрямую, а что по маршруту", false);
         paintHeaderButton(g, "Добавить", w, this::manualAddProcess);
         clipScrolledContent(g, 112);
         int x = MAIN_X, cw = w - MAIN_X - RIGHT_MARGIN;
@@ -2131,6 +2188,38 @@ public final class RootView extends JPanel {
             }
         }
         y += rulesH + 16;
+
+        int siteRows = Math.max(1, s.siteRules.size());
+        int siteH = 42 + 44 + siteRows * 40;
+        Ui.fillRound(g, x, y, cw, siteH, 24, Theme.SURFACE);
+        Ui.strokeRound(g, x, y, cw, siteH, 24, Theme.OUTLINE_SOFT, 1f);
+        paintSectionLabel(g, "ПРАВИЛА ДЛЯ САЙТОВ · " + s.siteRules.size(), x + 2, y);
+        int addSiteW = 126, addSiteX = x + cw - 18 - addSiteW, addSiteY = y + 5;
+        Ui.fillRound(g, addSiteX, addSiteY, addSiteW, 28, 11, isHover(addSiteX, addSiteY, addSiteW, 28) ? Theme.SURFACE_HIGH : Theme.alpha(Theme.SURFACE_HIGH, 0.6f));
+        Ui.icon(g, "plus", addSiteX + 10, addSiteY + 7, 14, Theme.ACCENT_SECONDARY, 1.7f);
+        Ui.text(g, "Добавить сайт", addSiteX + 29, addSiteY + 8, Theme.semibold(10), Theme.ACCENT_SECONDARY);
+        addScrolledHotspot(addSiteX, addSiteY, addSiteW, 28, this::manualAddSiteRule);
+        int sry = y + 38;
+        if (s.siteRules.isEmpty()) {
+            Ui.text(g, "Правил для сайтов пока нет — сайты идут по общему маршруту (умному или глобальному).", x + 20, sry + 8, Theme.regular(11.2f), Theme.TEXT_SECONDARY);
+            sry += 44;
+        } else {
+            for (Map.Entry<String, String> e : new ArrayList<>(s.siteRules.entrySet())) {
+                boolean isProxy = "proxy".equals(e.getValue());
+                Ui.fillRound(g, x + 14, sry, cw - 28, 36, 11, Theme.SURFACE_ELEVATED);
+                Ui.icon(g, "globe", x + 27, sry + 10, 16, isProxy ? Theme.ACCENT_SECONDARY : Theme.CONNECTED, 1.7f);
+                int pw = 112; int px = x + cw - 28 - pw - 42;
+                Ui.text(g, Ui.elide(g, e.getKey(), Theme.semibold(11.8f), Math.max(80, cw - pw - 130)), x + 52, sry + 9, Theme.semibold(11.8f), Theme.TEXT_PRIMARY);
+                Ui.fillRound(g, px, sry + 6, pw, 24, 12, Theme.alpha(isProxy ? Theme.ACCENT : Theme.CONNECTED, 0.14f));
+                Ui.textCentered(g, isProxy ? "По маршруту" : "Напрямую", px + pw / 2f, sry + 11, Theme.semibold(9.8f), isProxy ? Theme.ACCENT_SECONDARY : Theme.CONNECTED);
+                Ui.icon(g, "close", x + cw - 52, sry + 11, 14, Theme.TEXT_TERTIARY, 1.7f);
+                final String site = e.getKey();
+                addScrolledHotspot(px, sry + 6, pw, 24, () -> applySiteRule(site, isProxy ? "direct" : "proxy", true));
+                addScrolledHotspot(x + cw - 62, sry + 4, 38, 28, () -> applySiteRule(site, "remove", false));
+                sry += 40;
+            }
+        }
+        y += siteH + 16;
 
         List<String> snapshot;
         synchronized (activeProcesses) { snapshot = new ArrayList<>(activeProcesses); }
@@ -2177,9 +2266,10 @@ public final class RootView extends JPanel {
             }
         }
         y += procH + 18;
-        Ui.text(g, "Подсказка: при активном подключении конфигурация пересобирается автоматически — настройка вступает в силу сразу.", x + 4, y, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
-        Ui.text(g, "В системном прокси-режиме приложения, игнорирующие прокси, идут напрямую вне зависимости от правил.", x + 4, y + 16, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
-        y += 48;
+        Ui.text(g, "Правила сайтов действуют на домен и его поддомены; ручное правило сайта имеет приоритет над правилом процесса.", x + 4, y, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "Подсказка: при активном подключении конфигурация пересобирается автоматически — настройка вступает в силу сразу.", x + 4, y + 18, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        Ui.text(g, "В системном прокси-режиме приложения, игнорирующие прокси, идут напрямую вне зависимости от правил.", x + 4, y + 36, Theme.regular(9.7f), Theme.TEXT_TERTIARY);
+        y += 68;
         maxPageScroll = Math.max(0, (y + sc) - (h - RIGHT_MARGIN));
         scrolls.put(Page.PROCESSES, clamp(sc, 0, maxPageScroll));
     }
@@ -2332,7 +2422,7 @@ public final class RootView extends JPanel {
         Ui.text(g, "Картинка для стекла и фона", x, y + 6, Theme.bold(12.2f), Theme.TEXT_PRIMARY);
         String sub = has
                 ? new File(path).getName() + (s.experimentalGlass ? " · размывается в режиме стекла" : " · нажмите, чтобы заменить")
-                : "PNG, JPG, GIF, BMP, TIFF · выберите картинку для стекла";
+                : "PNG, JPG, GIF, BMP, TIFF · перетащите, вставьте или выберите";
         Ui.text(g, Ui.elide(g, sub, Theme.regular(9.8f), w - (has ? 236 : 146)), x, y + 28, Theme.regular(9.8f), Theme.TEXT_TERTIARY);
         int pickW = 104, pickX = x + w - pickW, pickY = y + 2;
         boolean pickHover = isHover(pickX, pickY, pickW, 30);
@@ -2361,51 +2451,48 @@ public final class RootView extends JPanel {
 
     private void toggleExperimentalGlass() {
         Models.Settings s = store.data.settings;
+        s.experimentalGlass = !s.experimentalGlass;
+        store.save();
+        reapplyTheme();
         if (s.experimentalGlass) {
-            s.experimentalGlass = false; store.save(); reapplyTheme();
+            boolean image = hasUsableBackgroundImage();
+            toast(image ? "Стекло включено: фон — ваша размытая картинка" : "Стекло включено: фоном становится рабочий стол", false);
+        } else {
             toast("Стекло выключено", false);
-            return;
         }
-        // Glass replaces the built-in scenery with the user's picture. Ask for one if nothing
-        // usable is selected, and only enable the mode once the image has actually loaded.
-        if (!hasUsableBackgroundImage()) {
-            if (!pickBackgroundImage(false)) return;
-            s = store.data.settings;
-            if (!hasUsableBackgroundImage()) return;
-        }
-        s.experimentalGlass = true; store.save(); reapplyTheme();
-        toast("Стекло включено: штатный фон заменён вашей размытой картинкой", false);
     }
 
-    private boolean pickBackgroundImage(boolean announce) {
-        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
-        chooser.setDialogTitle("Фон и стекло Artisha Connect");
-        chooser.setAcceptAllFileFilterUsed(false);
-        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter("Изображения (PNG, JPG, GIF, BMP, TIFF)", ImageIO.getReaderFileSuffixes()));
-        if (chooser.showOpenDialog(this) != javax.swing.JFileChooser.APPROVE_OPTION) return false;
-        File file = chooser.getSelectedFile();
-        if (file == null || !file.isFile()) return false;
+    private void chooseBackgroundImage() {
+        BackdropImageSupport.Selection initial = null;
+        if (hasUsableBackgroundImage()) {
+            try { initial = BackdropImageSupport.fromFile(new File(store.data.settings.backgroundImagePath)); }
+            catch (Exception ignored) {}
+        }
+        BackdropImageDialog dialog = new BackdropImageDialog(SwingUtilities.getWindowAncestor(this), initial, this::applyBackdropSelection);
+        dialog.setVisible(true);
+    }
+
+    private void applyBackdropSelection(BackdropImageSupport.Selection selection) {
+        if (selection == null) return;
         try {
-            BufferedImage probe = ImageIO.read(file);
-            if (probe == null) { toast("Формат не поддерживается. Используйте PNG, JPG, GIF, BMP или TIFF", true); return false; }
-            store.data.settings.backgroundImagePath = file.getAbsolutePath();
+            String saved = BackdropImageSupport.store(store, selection);
+            store.data.settings.backgroundImagePath = saved;
             store.save();
             customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
+            applyBackdropBlur(windowFrame());
             repaint();
-            if (announce) toast("Фон установлен: " + file.getName(), false);
-            return true;
-        } catch (Exception e) { toast("Не удалось открыть картинку: " + e.getMessage(), true); return false; }
+            toast("Фон установлен: " + selection.name, false);
+        } catch (Exception e) {
+            toast("Не удалось сохранить изображение: " + (e.getMessage() == null ? e.toString() : e.getMessage()), true);
+        }
     }
-
-    private void chooseBackgroundImage() { pickBackgroundImage(true); }
 
     private void resetBackgroundImage() {
         boolean wasGlass = store.data.settings.experimentalGlass;
-        store.data.settings.backgroundImagePath = "";
-        store.data.settings.experimentalGlass = false; store.save();
+        store.data.settings.backgroundImagePath = ""; store.save();
         customBackdropCache = null; customBackdropPath = ""; customBackdropW = -1; customBackdropH = -1;
         reapplyTheme();
-        toast(wasGlass ? "Картинка убрана, стекло выключено — возвращён штатный фон" : "Своя картинка фона убрана", false);
+        toast(wasGlass ? "Картинка убрана — стекло показывает рабочий стол" : "Своя картинка фона убрана", false);
     }
 
     private void choosePaletteColor(boolean background) {
@@ -2483,7 +2570,7 @@ public final class RootView extends JPanel {
             toast(store.data.settings.paletteEnabled ? "Цветовая палитра включена" : "Возвращена основная палитра Artisha", false);
         });
         ry += 62;
-        paintToggleRow(g, x + 18, ry, cw - 36, "Полупрозрачное стекло", "Отключает штатный фон и включает вашу картинку как размытое стекло; панели полупрозрачные, текст остаётся контрастным", s.experimentalGlass, true, this::toggleExperimentalGlass);
+        paintToggleRow(g, x + 18, ry, cw - 36, "Полупрозрачное стекло", "Размывает рабочий стол или выбранную картинку; панели полупрозрачные. Картинку можно перетащить или вставить из буфера", s.experimentalGlass, true, this::toggleExperimentalGlass);
         ry += 62;
         paintBackgroundImageRow(g, x + 18, ry, cw - 36, s);
         y += 698 + 16;

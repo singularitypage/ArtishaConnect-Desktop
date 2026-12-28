@@ -76,6 +76,13 @@ public final class CoreService {
         return "ArtishaCore недоступен";
     }
 
+    /** Enables the native Windows blur behind the window; unsupported platforms return false. */
+    public static boolean setBackdropBlur(String title, boolean enabled) {
+        if (!init() || !loaded) return false;
+        try { return RustCore.nativeSetBackdropBlur(title == null ? "" : title, enabled); }
+        catch (Throwable ignored) { return false; }
+    }
+
     /** Shared Rust provenance rules; null means the Java fallback should be used. */
     public static String configOrigin(String profileServer, String subscriptionUrl, boolean localImport) {
         if (!init()) return null;
@@ -161,6 +168,7 @@ public final class CoreService {
         config.put("log", log);
         ensureUdpPacketEncoding(config);
         applyProcessRules(config, settings);
+        applySiteRules(config, settings);
         return Json.pretty(config);
     }
 
@@ -207,6 +215,7 @@ public final class CoreService {
         }
         ensureUdpPacketEncoding(config);
         applyProcessRules(config, settings);
+        applySiteRules(config, settings);
         restrictTunToIpv4(config);
         return Json.pretty(config);
     }
@@ -276,6 +285,33 @@ public final class CoreService {
             rule.put("outbound", "direct".equals(action) ? "direct" : "proxy");
             newRules.add(rule);
         }
+        newRules.addAll(oldRules);
+        route.put("rules", newRules);
+        config.put("route", route);
+    }
+
+    /**
+     * Manual site/domain decisions are inserted above process rules and generated routing rules.
+     * Plain sites become domain-suffix rules (the domain and its subdomains); IP literals become
+     * single-address CIDR rules. Both direct and proxy actions are explicit route outbounds.
+     */
+    private static void applySiteRules(Map<String, Object> config, Models.Settings settings) {
+        if (settings.siteRules == null || settings.siteRules.isEmpty()) return;
+        Map<String, Object> route = Json.object(config.get("route"));
+        List<Object> oldRules = new ArrayList<>(Json.array(route.get("rules")));
+        List<Object> newRules = new ArrayList<>();
+        for (Map.Entry<String, String> e : settings.siteRules.entrySet()) {
+            String site = SiteRules.normalizeSite(e.getKey());
+            String action = e.getValue();
+            if (site.isEmpty() || (!"direct".equals(action) && !"proxy".equals(action))) continue;
+            Map<String, Object> rule = new LinkedHashMap<>();
+            if (SiteRules.isIpLiteral(site)) rule.put("ip_cidr", List.of(SiteRules.cidr(site)));
+            else rule.put("domain_suffix", List.of(site));
+            rule.put("action", "route");
+            rule.put("outbound", "direct".equals(action) ? "direct" : "proxy");
+            newRules.add(rule);
+        }
+        if (newRules.isEmpty()) return;
         newRules.addAll(oldRules);
         route.put("rules", newRules);
         config.put("route", route);

@@ -45,9 +45,12 @@ public final class Screenshots {
         view.setPage(RootView.Page.MORE);
         store.data.settings.processRules.put("roblox.exe", "direct");
         store.data.settings.processRules.put("chrome.exe", "proxy");
+        store.data.settings.siteRules.put("example.com", "direct");
+        store.data.settings.siteRules.put("chatgpt.com", "proxy");
         view.setProcessesForDemo(java.util.Arrays.asList("chrome.exe", "discord.exe", "explorer.exe", "roblox.exe", "steam.exe", "telegram.exe"));
         view.setPage(RootView.Page.PROCESSES); render(view, outDir.resolve("10-processes.png"));
         store.data.settings.processRules.clear();
+        store.data.settings.siteRules.clear();
         view.setPage(RootView.Page.MORE);
         // logs have useful content in a real session; seed a few demo lines for the screenshot
         store.addLog(1, "Соединение: " + store.data.selectedProfile().name + " · vless · artishavpn.hopto.org:9443");
@@ -156,6 +159,8 @@ public final class Screenshots {
         // A deliberately short viewport makes every page (Locations, Protection, Processes,
         // Experiments, More, Logs, Legal, About, History) scrollable so the regression check covers all scroll formulas.
         view.setSize(1240, 560);
+        store.data.settings.siteRules.put("example.com", "direct");
+        store.data.settings.siteRules.put("chatgpt.com", "proxy");
         view.setMemorySnapshot(new MemoryMonitor.Snapshot(184L * 1024 * 1024, 16L * 1024 * 1024 * 1024, 9_800L * 1024 * 1024, 6_200L * 1024 * 1024));
         view.setProcessesForDemo(java.util.Arrays.asList("chrome.exe", "discord.exe", "explorer.exe", "roblox.exe", "steam.exe", "telegram.exe"));
         int checked = 0;
