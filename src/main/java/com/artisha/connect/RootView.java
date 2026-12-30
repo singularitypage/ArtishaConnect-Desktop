@@ -375,33 +375,60 @@ public final class RootView extends JPanel {
 
     private boolean isGlass() { return store != null && store.data != null && store.data.settings.experimentalGlass; }
 
-    /** Applies per-pixel transparency when the OS supports it; falls back to a mild uniform opacity. */
+    /**
+     * Per-pixel ARGB windows are only safe for the main Swing window on Windows/macOS. On Linux
+     * Swing's X11/XWayland painting path can present a completely empty frame for an ARGB window
+     * while it is repainting, so the window "blinks" to the desktop. Normal mode does not need a
+     * transparent window at all, and glass mode uses a whole-window opacity fallback there.
+     * Linux users who explicitly want the old KWin blur-behind behaviour can opt in with
+     * ARTISHA_ALLOW_PERPIXEL_GLASS=1.
+     */
+    static boolean perPixelGlassAllowed(boolean osSupports) {
+        if (!osSupports) return false;
+        if (!Platform.isLinux()) return true;
+        String optIn = System.getenv("ARTISHA_ALLOW_PERPIXEL_GLASS");
+        return "1".equals(optIn) || "true".equalsIgnoreCase(optIn);
+    }
+
+    /**
+     * Uniform opacity used when per-pixel ARGB is not available. A custom background picture is
+     * painted opaquely inside the window, so it must not fade the whole window.
+     */
+    static float glassWindowOpacity(boolean glass, boolean hasImage) {
+        return glass && !hasImage ? 0.94f : 1.0f;
+    }
+
+    /** Applies per-pixel transparency when it is safe; falls back to a mild uniform opacity. */
     void applyWindowAppearance() {
         boolean glass = isGlass();
+        boolean hasImage = hasUsableBackgroundImage();
         JFrame frame = windowFrame();
         boolean supported = false;
         try {
             supported = GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice()
                     .isWindowTranslucencySupported(GraphicsDevice.WindowTranslucency.PERPIXEL_TRANSLUCENT);
         } catch (Throwable ignored) {}
-        // Keep the frame permanently per-pixel-translucent when the OS supports it. Switching an
-        // already displayable AWT window from opaque to translucent is unreliable on Windows (the
-        // toggle appeared to do nothing until restart). An opaque backdrop is still painted in
-        // normal mode, while glass mode simply stops filling the transparent pixels.
-        glassPerPixel = supported;
+        // Keep the frame permanently per-pixel-translucent where that is safe. On Windows this
+        // keeps runtime glass toggling working; on Linux the ARGB Swing window can show an empty
+        // frame under X11/XWayland, so it is replaced by an opaque window with uniform opacity.
+        glassPerPixel = perPixelGlassAllowed(supported);
         setOpaque(!glassPerPixel);
         if (frame != null) {
             try {
                 if (glassPerPixel) {
                     Color current = frame.getBackground();
                     if (current == null || current.getAlpha() != 0) frame.setBackground(new Color(0, 0, 0, 0));
+                    if (!Theme.BG.equals(getBackground())) setBackground(Theme.BG);
                     try { if (Math.abs(frame.getOpacity() - 1.0f) > 0.001f) frame.setOpacity(1.0f); } catch (Throwable ignored) {}
                 } else {
                     Color base = Theme.BG;
                     Color current = frame.getBackground();
                     Color solidBase = new Color(base.getRed(), base.getGreen(), base.getBlue());
                     if (current == null || !current.equals(solidBase)) frame.setBackground(solidBase);
-                    try { frame.setOpacity(glass ? 0.94f : 1.0f); } catch (Throwable ignored) {}
+                    // Clear the Swing buffer with an opaque colour too: blending a translucent
+                    // clear colour over an opaque window accumulates between repaints.
+                    if (!solidBase.equals(getBackground())) setBackground(solidBase);
+                    try { frame.setOpacity(glassWindowOpacity(glass, hasImage)); } catch (Throwable ignored) {}
                 }
             } catch (Throwable ignored) {}
         }
@@ -418,7 +445,7 @@ public final class RootView extends JPanel {
     /** Native desktop blur is used only when glass has no custom image behind it. */
     private void applyBackdropBlur(JFrame frame) {
         if (frame == null) return;
-        boolean want = isGlass() && !hasUsableBackgroundImage();
+        boolean want = glassPerPixel && isGlass() && !hasUsableBackgroundImage();
         if (lastBackdropBlur != null && lastBackdropBlur.booleanValue() == want) return;
         try {
             if (CoreService.setBackdropBlur(frame.getTitle(), want)) lastBackdropBlur = want;
@@ -707,7 +734,7 @@ public final class RootView extends JPanel {
             g.fillRect(0, 0, w, h);
             return;
         }
-        if (isGlass() && Theme.isGlass()) {
+        if (isGlass() && Theme.isGlass() && glassPerPixel) {
             // No image: paint a translucent tint as the root panel is no longer opaque.
             g.setPaint(new GradientPaint(0, 0, Theme.BACKDROP_TOP, w, h, Theme.BACKDROP_BOTTOM));
             g.fillRect(0, 0, w, h);
@@ -2471,7 +2498,7 @@ public final class RootView extends JPanel {
         if (s.experimentalGlass) {
             boolean image = hasUsableBackgroundImage();
             String message = image ? "Стекло включено: фон — ваша размытая картинка"
-                    : Platform.isLinux() ? "Стекло включено: прозрачность; размытие фона — в KDE Plasma (KWin)"
+                    : Platform.isLinux() ? "Стекло включено: полупрозрачное окно; на Linux фон не размывается"
                     : "Стекло включено: фоном становится рабочий стол";
             toast(message, false);
         } else {
@@ -2587,7 +2614,11 @@ public final class RootView extends JPanel {
             toast(store.data.settings.paletteEnabled ? "Цветовая палитра включена" : "Возвращена основная палитра Artisha", false);
         });
         ry += 62;
-        paintToggleRow(g, x + 18, ry, cw - 36, "Полупрозрачное стекло", "Размывает рабочий стол или выбранную картинку; панели полупрозрачные. Картинку можно перетащить или вставить из буфера", s.experimentalGlass, true, this::toggleExperimentalGlass);
+        paintToggleRow(g, x + 18, ry, cw - 36, "Полупрозрачное стекло",
+                Platform.isLinux()
+                        ? "Полупрозрачное окно или размытая выбранная картинка; панели полупрозрачные. Картинку можно перетащить или вставить из буфера"
+                        : "Размывает рабочий стол или выбранную картинку; панели полупрозрачные. Картинку можно перетащить или вставить из буфера",
+                s.experimentalGlass, true, this::toggleExperimentalGlass);
         ry += 62;
         paintBackgroundImageRow(g, x + 18, ry, cw - 36, s);
         y += 698 + 16;

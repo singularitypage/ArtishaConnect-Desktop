@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Artisha Connect
+Comment=Artisha Connect — защищённое сетевое подключение
+Exec=artisha-connect
+TryExec=artisha-connect
+Icon=artisha-connect
+Terminal=false
+Categories=Network;Utility;
+Keywords=VPN;Proxy;Artisha;Connect;
+StartupNotify=true
+StartupWMClass=com-artisha-connect-Main

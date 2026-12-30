@@ -1,0 +1,4 @@
+#!/bin/sh
+# Debian/Ubuntu entry point. The jpackage launcher resolves its app-image relative
+# to its own real path, so execute it directly instead of through a symlink.
+exec "/opt/artisha-connect/bin/Artisha Connect" "$@"

@@ -252,6 +252,16 @@ public final class SelfTest {
             glassNoImageView.reapplyTheme();
             check(glassNoImage.data.settings.experimentalGlass && Theme.isGlass(),
                     "Glass mode works without a custom picture and keeps the desktop backdrop enabled");
+            String perPixelOptIn = System.getenv("ARTISHA_ALLOW_PERPIXEL_GLASS");
+            boolean linuxPerPixelOptIn = perPixelOptIn != null
+                    && ("1".equals(perPixelOptIn) || "true".equalsIgnoreCase(perPixelOptIn));
+            check(RootView.perPixelGlassAllowed(true) == (!Platform.isLinux() || linuxPerPixelOptIn)
+                            && !RootView.perPixelGlassAllowed(false),
+                    "Per-pixel ARGB main window is disabled on Linux by default to avoid empty frames");
+            check(RootView.glassWindowOpacity(true, false) == 0.94f
+                            && RootView.glassWindowOpacity(true, true) == 1.0f
+                            && RootView.glassWindowOpacity(false, false) == 1.0f,
+                    "Glass fallback uses uniform opacity only when no custom backdrop is shown");
             Theme.apply("DARK");
             Store backdropStore = new Store(tmp.resolve("backdrop-image-store"));
             BufferedImage pasted = new BufferedImage(12, 8, BufferedImage.TYPE_INT_ARGB); pasted.setRGB(0, 0, 0x80FF0000);

@@ -28,6 +28,12 @@ jobs:
             -Dartisha.home="$PWD/build-linux/input/resources" \
             -Dartisha.dataDir="$RUNNER_TEMP/artisha-selftest" \
             -cp "$PWD/build-linux/input/ArtishaConnect.jar" com.artisha.connect.Main --self-test
+      - name: Validate Debian package
+        run: |
+          deb="$(ls build-linux/artisha-connect_*-1_amd64.deb)"
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb" | grep -q './opt/artisha-connect/bin/Artisha Connect'
+          dpkg-deb --contents "$deb" | grep -q './usr/bin/artisha-connect'
       - name: Test X11 blur property on a real X server
         run: |
           mkdir -p "$RUNNER_TEMP/x11smoke"
@@ -38,7 +44,7 @@ jobs:
       - name: Generate Linux checksums
         run: |
           cd build-linux
-          sha256sum ArtishaConnect-Linux-*-x86_64.AppImage ArtishaConnect-Linux-*-x86_64.tar.gz > SHA256SUMS-linux.txt
+          sha256sum ArtishaConnect-Linux-*-x86_64.AppImage ArtishaConnect-Linux-*-x86_64.tar.gz artisha-connect_*-1_amd64.deb > SHA256SUMS-linux.txt
           cat SHA256SUMS-linux.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -46,4 +52,5 @@ jobs:
           path: |
             build-linux/ArtishaConnect-Linux-*-x86_64.AppImage
             build-linux/ArtishaConnect-Linux-*-x86_64.tar.gz
+            build-linux/artisha-connect_*-1_amd64.deb
             build-linux/SHA256SUMS-linux.txt

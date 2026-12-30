@@ -5,7 +5,7 @@ release in singularitypage/ArtishaConnect-Desktop, uploads assets and publishes 
 The GitHub token is read from git credential fill and is never printed.
 """
 from __future__ import annotations
-import argparse, hashlib, json, pathlib, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, urllib.error, http.client
+import argparse, hashlib, json, os, pathlib, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, urllib.error, http.client
 
 REPO = "singularitypage/ArtishaConnect-Desktop"
 API = "https://api.github.com"
@@ -13,11 +13,30 @@ UPLOADS = "https://uploads.github.com"
 
 
 def token() -> str:
+    for name in ("GITHUB_TOKEN", "GH_TOKEN"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    workspace = pathlib.Path(__file__).resolve().parent.parent.parent
+    candidates = [
+        pathlib.Path(os.environ.get("GITHUB_TOKEN_FILE", "")).expanduser() if os.environ.get("GITHUB_TOKEN_FILE", "").strip() else None,
+        pathlib.Path.home() / ".config/artisha/github-token",
+        workspace / ".github-token",
+    ]
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        try:
+            value = candidate.read_text(encoding="utf-8").strip().splitlines()[0].strip()
+            if value:
+                return value
+        except Exception:
+            continue
     p = subprocess.run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\n\n", capture_output=True, text=True, timeout=30)
     for line in p.stdout.splitlines():
         if line.startswith("password="):
             return line.split("=", 1)[1].strip()
-    raise SystemExit("GitHub token not found in git credential manager; set GITHUB_TOKEN or login with git")
+    raise SystemExit("GitHub token not found: set GITHUB_TOKEN/GH_TOKEN or put it in .github-token")
 
 
 def req(method: str, url: str, tok: str, data=None, content_type: str = "application/json", timeout: int = 120):
